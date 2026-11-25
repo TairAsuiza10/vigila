@@ -1,0 +1,29 @@
+# Dependencias
+node_modules/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Compilacion
+dist/
+build/
+
+# Registros
+*.log
+
+# Almacenamiento local
+storage/*
+!storage/.gitkeep
+
+# Archivos multimedia
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.webm
+
+# Archivos del sistema
+Thumbs.db
+.DS_Store
