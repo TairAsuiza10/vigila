@@ -1,0 +1,369 @@
+/* ===== VIGILA · estilos globales ===== */
+
+:root {
+  --color-bg: #0b1220;
+  --color-bg-soft: #101a2c;
+  --color-surface: #131f33;
+  --color-surface-alt: #17253c;
+  --color-border: #22324d;
+  --color-text: #e8eef7;
+  --color-text-muted: #93a4bd;
+  --color-primary: #38bdf8;
+  --color-success: #34d399;
+  --color-danger: #f87171;
+  --color-warning: #fbbf24;
+  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-sm: 8px;
+  --shadow-card: 0 24px 60px rgba(3, 10, 22, 0.55);
+  --font-base: 'Segoe UI', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-base);
+  color: var(--color-text);
+  background:
+    radial-gradient(circle at 15% 0%, rgba(56, 189, 248, 0.16), transparent 45%),
+    radial-gradient(circle at 85% 100%, rgba(14, 165, 233, 0.1), transparent 50%),
+    var(--color-bg);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p,
+dl,
+dd {
+  margin: 0;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 0.1em 0.4em;
+  border-radius: 4px;
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--color-primary);
+}
+
+/* ===== Layout ===== */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  width: min(960px, 100% - 3rem);
+  margin: 0 auto;
+  padding: 3.5rem 0 2rem;
+  min-height: 100vh;
+}
+
+.app__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.app__eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.app__title {
+  font-size: clamp(2.4rem, 6vw, 3.4rem);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  background: linear-gradient(120deg, #ffffff, var(--color-primary));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.app__subtitle {
+  max-width: 60ch;
+  color: var(--color-text-muted);
+  font-size: 0.98rem;
+}
+
+.app__main {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+}
+
+.app__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+/* ===== Tarjeta de estado ===== */
+
+.status-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.75rem;
+  background: linear-gradient(160deg, var(--color-surface), var(--color-bg-soft));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  border-top: 3px solid var(--color-border);
+}
+
+.status-card--online {
+  border-top-color: var(--color-success);
+}
+
+.status-card--offline {
+  border-top-color: var(--color-danger);
+}
+
+.status-card--loading {
+  border-top-color: var(--color-warning);
+}
+
+.status-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.status-card__title {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.status-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.status-card__body--loading {
+  align-items: center;
+  padding: 1.5rem 0;
+  color: var(--color-text-muted);
+}
+
+.status-card__message {
+  font-size: 0.95rem;
+}
+
+.status-card__message--error {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.status-card__error {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  font-size: 0.9rem;
+  color: #fecaca;
+}
+
+.status-card__hint {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.status-card__meta {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.status-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--color-border);
+}
+
+/* ===== Insignia de estado ===== */
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.status-badge__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-card--online .status-badge {
+  color: var(--color-success);
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(52, 211, 153, 0.1);
+}
+
+.status-card--offline .status-badge {
+  color: var(--color-danger);
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.status-card--loading .status-badge {
+  color: var(--color-warning);
+  border-color: rgba(251, 191, 36, 0.4);
+  background: rgba(251, 191, 36, 0.1);
+}
+
+.status-card--loading .status-badge__dot {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* ===== Detalle del estado ===== */
+
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.85rem;
+}
+
+.status-grid__item {
+  padding: 0.75rem 0.9rem;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.status-grid dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.status-grid dd {
+  margin-top: 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+/* ===== Spinner ===== */
+
+.spinner {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  border: 3px solid rgba(251, 191, 36, 0.25);
+  border-top-color: var(--color-warning);
+  animation: spin 0.8s linear infinite;
+}
+
+/* ===== Botón ===== */
+
+.button {
+  padding: 0.55rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+
+.button:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ===== Animaciones ===== */
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ===== Responsive ===== */
+
+@media (max-width: 600px) {
+  .app {
+    width: 100%;
+    padding: 2.25rem 1.25rem 1.5rem;
+  }
+
+  .status-card {
+    padding: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
