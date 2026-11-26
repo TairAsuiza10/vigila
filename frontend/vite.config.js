@@ -23,5 +23,12 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4173,
     strictPort: true,
+    // Mismo proxy que en desarrollo para que la versión compilada consulte la API.
+    proxy: {
+      '/api': {
+        target: BACKEND_URL,
+        changeOrigin: true,
+      },
+    },
   },
 });

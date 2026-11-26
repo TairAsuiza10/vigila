@@ -6,21 +6,29 @@ Sistema de Gestion y Videovigilancia con Arquitectura Escalable en la Nube.
 
 ## Tecnologias
 
-- React
-- Vite
-- Node.js
-- Express
-- PostgreSQL
-- FFmpeg
+- React 19
+- Vite 8
+- React Router 8 (navegacion del frontend)
+- Lucide React (iconografia)
+- Node.js 24
+- Express 5
+- PostgreSQL (aun no conectado)
+- FFmpeg / FFprobe (aun no integrados)
 - AWS (arquitectura propuesta)
 
 ## Estado del proyecto
 
 En desarrollo.
 
-Primera etapa completada: frontend (React + Vite) y backend (Express) inicializados,
-comunicados mediante un proxy de desarrollo y un endpoint de verificacion `GET /api/health`.
-PostgreSQL, autenticacion, camaras, grabaciones y eventos aun no estan implementados.
+Etapas completadas:
+
+1. Frontend (React + Vite) y backend (Express) inicializados, comunicados mediante un
+   proxy de desarrollo y un endpoint de verificacion `GET /api/health`.
+2. Dashboard e interfaz de gestion: layout con menu lateral, siete rutas navegables,
+   vista 404 y estado real del backend compartido mediante un contexto de React.
+
+PostgreSQL, autenticacion, camaras, grabaciones, eventos y usuarios aun no estan
+implementados: sus vistas existen y explican el alcance previsto.
 
 ## Estructura
 
@@ -34,11 +42,18 @@ VIGILA/
 │   │   └── server.js Arranque del servidor HTTP
 │   └── test/         Pruebas automatizadas con node:test
 ├── frontend/         Interfaz de usuario (React + Vite)
-│   └── src/
-│       ├── components/  Componentes de React
-│       ├── hooks/       Hooks personalizados
-│       ├── services/    Comunicacion con la API
-│       └── styles/      CSS propio
+│   ├── src/
+│   │   ├── app/         Router y definicion declarativa de rutas
+│   │   ├── components/  Componentes reutilizables (ui/, dashboard/, system/)
+│   │   ├── config/      Fuente unica de navegacion y rutas
+│   │   ├── context/     Estado compartido del backend
+│   │   ├── hooks/       Hooks personalizados
+│   │   ├── layouts/     Shell: menu lateral y barra superior
+│   │   ├── pages/       Una vista por ruta
+│   │   ├── services/    Comunicacion con la API
+│   │   ├── styles/      CSS propio por capas (tokens, base, layout, componentes, paginas)
+│   │   └── utils/       Formateadores puros
+│   └── test/         Pruebas automatizadas con node:test
 ├── database/         Scripts SQL y migraciones (pendiente)
 ├── storage/          Almacenamiento local de grabaciones (pendiente)
 └── docs/             Documentacion tecnica y arquitectura AWS (pendiente)
@@ -98,10 +113,33 @@ VITE ready
 Local: http://127.0.0.1:5173/
 ```
 
-Abrir el navegador en <http://127.0.0.1:5173/>. La pantalla inicial muestra el estado
-real de la conexion con el backend.
+Abrir el navegador en <http://127.0.0.1:5173/>. La pantalla inicial es el dashboard y
+muestra el estado real de la conexion con el backend.
 
 Para detener cada servidor, presionar `Ctrl + C` en su terminal.
+
+## Rutas de la interfaz
+
+| Ruta             | Vista                          | Estado                       |
+| ---------------- | ------------------------------ | ---------------------------- |
+| `/`              | Dashboard                      | Operativo (datos de health)  |
+| `/monitor`       | Monitor de camaras             | En desarrollo                |
+| `/camaras`       | Gestion de camaras             | En desarrollo                |
+| `/grabaciones`   | Grabaciones                    | En desarrollo                |
+| `/eventos`       | Registro de eventos            | En desarrollo                |
+| `/usuarios`      | Administracion de usuarios     | En desarrollo                |
+| `/configuracion` | Configuracion del sistema      | Operativo (datos de health)  |
+| cualquiera otra  | Pagina no encontrada (404)     | Dentro del layout            |
+
+Todas las rutas se definen en `frontend/src/config/navigation.js`, que es la unica
+fuente de verdad para el menu y el arbol de rutas. El estado del backend se consulta
+una sola vez mediante `useBackendHealth` dentro de `BackendStatusProvider`, de modo que
+navegar entre vistas no genera solicitudes adicionales a `/api/health`.
+
+Las vistas de modulos pendientes no muestran datos ficticios: los indicadores sin
+fuente aparecen como `—` y los canales de video indican "Sin fuente de video
+configurada". El estado de las integraciones se muestra como "Pendiente de
+integracion".
 
 ## Compilacion del frontend
 
@@ -112,6 +150,11 @@ npm run preview    # sirve la version compilada en http://127.0.0.1:4173/
 ```
 
 El resultado de la compilacion queda en `frontend/dist/` (ignorado por Git).
+
+Tanto el servidor de desarrollo como `vite preview` devuelven `index.html` para rutas
+profundas, por lo que `/configuracion` funciona al recargar. Si en el futuro se publica
+en un hosting estatico, habra que configurar la reescritura de todas las rutas hacia
+`index.html`.
 
 ## Pruebas
 
@@ -141,8 +184,16 @@ cd frontend
 npm test
 ```
 
-Comprueba el servicio que consulta la API: respuesta exitosa con latencia, backend
-apagado, timeout, respuesta HTTP con error, respuesta no JSON y estado distinto de `ok`.
+Comprueba:
+
+- El servicio que consulta la API: respuesta exitosa con latencia, backend apagado,
+  timeout, respuesta HTTP con error, respuesta no JSON y estado distinto de `ok`.
+- La navegacion declarativa: agrupacion en Monitoreo y Administracion, rutas unicas y
+  absolutas, dashboard como ruta inicial, iconos permitidos y `findNavItemByPath`.
+- La definicion de rutas: una ruta por modulo, un unico comodigo 404, sin duplicados y
+  dashboard como ruta indice del layout.
+- Los formateadores: `formatUptime`, `formatTimestamp` y `formatLatency`, incluidos los
+  valores invalidos que deben devolver `—`.
 
 ## Endpoints
 
@@ -224,7 +275,7 @@ agregar dependencias en esta primera version.
   ```
 - **"Port 5173 is already in use"**: Vite usa `strictPort: true` y falla en lugar de
   cambiar de puerto. Cierra el proceso anterior (misma tecnica con `:5173`).
-- **La pantalla muestra "Sin conexion"**: el backend no esta en ejecucion. Inicia la
-  Terminal 1 y pulsa "Reintentar" en la pagina.
+- **La pantalla muestra "Backend sin conexion"**: el backend no esta en ejecucion. Inicia
+  la Terminal 1 y pulsa "Reintentar" en Configuracion.
 - **El cambio de puerto del backend no se refleja**: actualiza `target` del proxy en
   `frontend/vite.config.js` y reinicia Vite.
