@@ -1,4 +1,5 @@
 const HEALTH_ENDPOINT = '/api/health';
+const DATABASE_ENDPOINT = '/api/health/database';
 const REQUEST_TIMEOUT_MS = 5000;
 
 /**
@@ -75,4 +76,87 @@ export async function fetchBackendHealth({ signal } = {}) {
   }
 
   return { data, latencyMs };
+}
+
+/**
+ * Consulta el estado real de PostgreSQL en /api/health/database.
+ * Un HTTP 503 se traduce en { connected: false } en lugar de lanzar un error:
+ * la base caída es un estado previsible, no un fallo de la interfaz.
+ *
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<{
+ *   connected: boolean,
+ *   serverVersion: string | null,
+ *   latencyMs: number | null,
+ *   checkedAt: string | null,
+ * }>}
+ */
+export async function fetchDatabaseHealth({ signal } = {}) {
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
+  let response;
+
+  try {
+    response = await fetch(DATABASE_ENDPOINT, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: requestSignal,
+    });
+  } catch (error) {
+    if (error.name === 'TimeoutError') {
+      throw new HealthRequestError(
+        `El backend no respondió en ${REQUEST_TIMEOUT_MS / 1000} segundos al comprobar PostgreSQL.`,
+        { cause: error },
+      );
+    }
+
+    if (error.name === 'AbortError') {
+      throw error;
+    }
+
+    throw new HealthRequestError(
+      'No se pudo consultar el estado de PostgreSQL porque el backend no responde.',
+      { cause: error },
+    );
+  }
+
+  let payload;
+
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new HealthRequestError('La respuesta del estado de PostgreSQL no es JSON válido.', {
+      cause: error,
+    });
+  }
+
+  const database = payload?.database;
+
+  if (response.status === 503) {
+    return {
+      connected: false,
+      serverVersion: null,
+      latencyMs: null,
+      checkedAt: typeof database?.checkedAt === 'string' ? database.checkedAt : null,
+    };
+  }
+
+  if (!response.ok) {
+    throw new HealthRequestError(
+      `El backend respondió con HTTP ${response.status} al comprobar PostgreSQL.`,
+      { status: response.status },
+    );
+  }
+
+  if (payload?.status !== 'ok' || database?.connected !== true) {
+    throw new HealthRequestError('El estado informado de PostgreSQL no es válido.');
+  }
+
+  return {
+    connected: true,
+    serverVersion: typeof database.serverVersion === 'string' ? database.serverVersion : null,
+    latencyMs: typeof database.latencyMs === 'number' ? database.latencyMs : null,
+    checkedAt: typeof database.checkedAt === 'string' ? database.checkedAt : null,
+  };
 }
