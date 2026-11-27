@@ -13,12 +13,6 @@ const STATUS_BADGE = {
 
 const PENDING_INTEGRATIONS = [
   {
-    id: 'database',
-    title: 'PostgreSQL',
-    detail: '18.3 disponible en el equipo · puerto 5433',
-    icon: Database,
-  },
-  {
     id: 'media',
     title: 'Procesamiento multimedia',
     detail: 'FFmpeg y FFprobe 9.1 instalados · sin integración con la API',
@@ -39,12 +33,13 @@ const PENDING_INTEGRATIONS = [
 ];
 
 /**
- * Estado de la infraestructura local: el backend se consulta en tiempo real
- * y el resto de integraciones se declara como pendiente.
+ * Estado de la infraestructura local: el backend y PostgreSQL se consultan en
+ * tiempo real; el resto de integraciones se declara como pendiente.
  */
 export default function InfrastructurePanel() {
-  const { status, data, latencyMs, checkedAt } = useBackendStatus();
+  const { status, data, latencyMs, checkedAt, database } = useBackendStatus();
   const backendBadge = STATUS_BADGE[status];
+  const databaseBadge = STATUS_BADGE[database.status];
 
   return (
     <section className="panel" aria-labelledby="infrastructure-title">
@@ -73,6 +68,25 @@ export default function InfrastructurePanel() {
                     : 'Sin datos: se requiere conexión con /api/health'}
               </p>
             </div>
+          </li>
+
+          <li className="infra-item">
+            <span className="infra-item__icon" aria-hidden="true">
+              <Database size={15} />
+            </span>
+            <div className="infra-item__text">
+              <p className="infra-item__title">PostgreSQL</p>
+              <p className="infra-item__detail">
+                {database.status === 'online'
+                  ? `v${database.serverVersion ?? PLACEHOLDER} · latencia ${formatLatency(
+                      database.latencyMs,
+                    )}${database.checkedAt ? ` · Comprobado: ${formatTimestamp(database.checkedAt)}` : ''}`
+                  : database.status === 'loading'
+                    ? 'Comprobando conexión con la base de datos…'
+                    : (database.error ?? 'Sin conexión con la base de datos local.')}
+              </p>
+            </div>
+            <StatusBadge tone={databaseBadge.tone}>{databaseBadge.label}</StatusBadge>
           </li>
 
           {PENDING_INTEGRATIONS.map(({ id, title, detail, icon: Icon }) => (

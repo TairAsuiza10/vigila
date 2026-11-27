@@ -1,5 +1,8 @@
 import express from 'express';
 import { createHealthRouter } from './routes/health.routes.js';
+import { createCamerasRouter } from './routes/cameras.routes.js';
+import { getPool } from './db/pool.js';
+import { ALLOWED_APP_ERROR_STATUSES, AppError } from './errors/app-error.js';
 
 // Respuestas de error permitidas. El estado HTTP se valida contra esta lista
 // antes de enviarse, de modo que un error inesperado nunca produzca un código arbitrario.
@@ -27,6 +30,27 @@ const VALID_ERROR_STATUSES = new Set([
   FALLBACK_ERROR_RESPONSE.status,
 ]);
 
+// Códigos de error de PostgreSQL que indican indisponibilidad de la base de datos.
+// Se traducen a un 503 genérico para no filtrar host, usuario ni detalles internos.
+const DATABASE_UNAVAILABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  '28P01',
+  '28000',
+  '3D000',
+  '57P03',
+]);
+
+/**
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isDatabaseUnavailable(error) {
+  return Boolean(error && typeof error === 'object' && DATABASE_UNAVAILABLE_CODES.has(error.code));
+}
+
 /**
  * Traduce un error de Express en una respuesta segura.
  * Solo devuelve estados HTTP de la lista permitida; cualquier otro caso cae en 500.
@@ -48,11 +72,28 @@ function resolveErrorResponse(error) {
  * Crea y configura la aplicación Express de VIGILA.
  * No abre ningún puerto: eso lo hace src/server.js.
  *
- * @param {{ version?: string, environment?: string }} [options]
+ * @param {{
+ *   version?: string,
+ *   environment?: string,
+ *   pool?: import('pg').Pool,
+ *   databaseConfigured?: boolean,
+ * }} [options]
  * @returns {import('express').Express}
  */
-export function createApp({ version = '0.1.0', environment = 'development' } = {}) {
+export function createApp({
+  version = '0.1.0',
+  environment = 'development',
+  pool,
+  databaseConfigured,
+} = {}) {
   const app = express();
+  const activePool = pool ?? getPool();
+  // Un pool inyectado (pruebas) se considera configurado salvo indicación contraria.
+  const hasDatabase = databaseConfigured ?? Boolean(pool);
+
+  // Pool compartido por las rutas y las comprobaciones de estado.
+  app.locals.pool = activePool;
+  app.locals.databaseConfigured = hasDatabase;
 
   // Oculta la tecnología del servidor en las respuestas HTTP.
   app.disable('x-powered-by');
@@ -61,6 +102,7 @@ export function createApp({ version = '0.1.0', environment = 'development' } = {
   app.use(express.json({ limit: '100kb' }));
 
   app.use('/api/health', createHealthRouter({ version, environment }));
+  app.use('/api/cameras', createCamerasRouter({ databaseConfigured: hasDatabase }));
 
   // Ruta no encontrada: siempre responde JSON, nunca HTML.
   app.use((req, res) => {
@@ -74,6 +116,46 @@ export function createApp({ version = '0.1.0', environment = 'development' } = {
   // El cuarto parámetro (next) es obligatorio: Express solo reconoce un manejador
   // de errores cuando la función declara cuatro argumentos.
   app.use((error, req, res, next) => {
+    // Errores de aplicación previstos: estado y código controlados por el backend.
+    if (error instanceof AppError && ALLOWED_APP_ERROR_STATUSES.has(error.status)) {
+      const payload = {
+        status: 'error',
+        code: error.code,
+        message: error.message,
+      };
+
+      if (error.details) {
+        payload.details = error.details;
+      }
+
+      res.status(error.status).json(payload);
+      return;
+    }
+
+    // Violación de unicidad del nombre de cámara.
+    if (error?.code === '23505' && error?.constraint === 'cameras_name_unique') {
+      res.status(409).json({
+        status: 'error',
+        code: 'CAMERA_NAME_CONFLICT',
+        message: 'Ya existe una cámara con ese nombre.',
+      });
+      return;
+    }
+
+    if (isDatabaseUnavailable(error)) {
+      console.error(
+        `[VIGILA] Base de datos no disponible (${error.code}):`,
+        error.message ?? 'sin detalle',
+      );
+
+      res.status(503).json({
+        status: 'error',
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'La base de datos no está disponible en este momento.',
+      });
+      return;
+    }
+
     const { status, code, message } = resolveErrorResponse(error);
 
     // El detalle queda únicamente en la consola del servidor; nunca se envía al cliente.
