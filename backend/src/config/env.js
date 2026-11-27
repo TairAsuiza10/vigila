@@ -15,6 +15,11 @@ const DEFAULT_DB_PORT = 5433;
 const DEFAULT_DB_NAME = 'vigila';
 const DEFAULT_DB_USER = 'vigila_app';
 
+const DEFAULT_STORAGE_ROOT = path.resolve(BACKEND_ROOT, '..', 'storage');
+const DEFAULT_MAX_UPLOAD_BYTES = 262_144_000; // 250 MB
+const DEFAULT_FFMPEG_PATH = 'ffmpeg';
+const DEFAULT_FFPROBE_PATH = 'ffprobe';
+
 /**
  * Carga el archivo .env con la API nativa de Node.js (process.loadEnvFile).
  * Si el archivo no existe, el servidor continúa con los valores por defecto.
@@ -99,6 +104,59 @@ export function getDatabaseConfig(env = process.env) {
 }
 
 /**
+ * Valida un entero positivo usado como límite o tamaño en bytes.
+ *
+ * @param {string | undefined} value Valor leído del entorno.
+ * @param {number} fallback Valor por defecto.
+ * @param {string} name Nombre de la variable para el mensaje de error.
+ * @returns {number}
+ */
+export function parsePositiveInt(value, fallback, name) {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return fallback;
+  }
+
+  const raw = String(value).trim();
+
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} inválido: "${value}". Debe ser un entero positivo.`);
+  }
+
+  const number = Number(raw);
+
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new Error(`${name} inválido: "${value}". Debe ser un entero positivo.`);
+  }
+
+  return number;
+}
+
+/**
+ * Construye la configuración de almacenamiento y herramientas multimedia.
+ * Las rutas nunca se publican en respuestas HTTP; solo se usan en el backend.
+ *
+ * @param {NodeJS.ProcessEnv} [env] Variables de entorno a interpretar.
+ * @returns {{
+ *   storageRoot: string,
+ *   maxUploadBytes: number,
+ *   ffmpegPath: string,
+ *   ffprobePath: string,
+ * }}
+ */
+export function getMediaConfig(env = process.env) {
+  return {
+    storageRoot: env.STORAGE_ROOT?.trim() || DEFAULT_STORAGE_ROOT,
+    maxUploadBytes: parsePositiveInt(
+      env.RECORDINGS_MAX_BYTES,
+      DEFAULT_MAX_UPLOAD_BYTES,
+      'RECORDINGS_MAX_BYTES',
+    ),
+    ffmpegPath: env.FFMPEG_PATH?.trim() || DEFAULT_FFMPEG_PATH,
+    ffprobePath: env.FFPROBE_PATH?.trim() || DEFAULT_FFPROBE_PATH,
+  };
+}
+
+/**
  * Construye la configuración del servidor a partir de las variables de entorno.
  * Nunca lanza una excepción por falta de .env; solo por valores inválidos.
  *
@@ -108,6 +166,7 @@ export function getDatabaseConfig(env = process.env) {
  *   environment: string,
  *   serviceVersion: string,
  *   database: ReturnType<typeof getDatabaseConfig>,
+ *   media: ReturnType<typeof getMediaConfig>,
  * }}
  */
 export function getConfig() {
@@ -119,5 +178,6 @@ export function getConfig() {
     environment: process.env.NODE_ENV?.trim() || DEFAULT_ENVIRONMENT,
     serviceVersion: SERVICE_VERSION,
     database: getDatabaseConfig(),
+    media: getMediaConfig(),
   };
 }

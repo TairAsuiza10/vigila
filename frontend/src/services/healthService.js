@@ -1,5 +1,6 @@
 const HEALTH_ENDPOINT = '/api/health';
 const DATABASE_ENDPOINT = '/api/health/database';
+const MEDIA_ENDPOINT = '/api/health/media';
 const REQUEST_TIMEOUT_MS = 5000;
 
 /**
@@ -158,5 +159,101 @@ export async function fetchDatabaseHealth({ signal } = {}) {
     serverVersion: typeof database.serverVersion === 'string' ? database.serverVersion : null,
     latencyMs: typeof database.latencyMs === 'number' ? database.latencyMs : null,
     checkedAt: typeof database.checkedAt === 'string' ? database.checkedAt : null,
+  };
+}
+
+/**
+ * Consulta el estado real de FFmpeg, FFprobe y del almacenamiento local.
+ * Un estado "degraded" es informativo: no lanza un error.
+ *
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<{
+ *   status: 'ok' | 'degraded',
+ *   media: {
+ *     ffmpeg: { available: boolean, version: string | null },
+ *     ffprobe: { available: boolean, version: string | null },
+ *   },
+ *   storage: {
+ *     recordingsCount: number,
+ *     recordingsSizeBytes: number,
+ *     availableBytes: number | null,
+ *     totalBytes: number | null,
+ *     writable: boolean,
+ *   },
+ *   checkedAt: string | null,
+ * }>}
+ */
+export async function fetchMediaHealth({ signal } = {}) {
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
+  let response;
+
+  try {
+    response = await fetch(MEDIA_ENDPOINT, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: requestSignal,
+    });
+  } catch (error) {
+    if (error.name === 'TimeoutError') {
+      throw new HealthRequestError(
+        `El backend no respondió en ${REQUEST_TIMEOUT_MS / 1000} segundos al comprobar multimedia.`,
+        { cause: error },
+      );
+    }
+
+    if (error.name === 'AbortError') {
+      throw error;
+    }
+
+    throw new HealthRequestError(
+      'No se pudo consultar el estado multimedia porque el backend no responde.',
+      { cause: error },
+    );
+  }
+
+  let payload;
+
+  try {
+    payload = await response.json();
+  } catch (error) {
+    throw new HealthRequestError('La respuesta del estado multimedia no es JSON válido.', {
+      cause: error,
+    });
+  }
+
+  if (!response.ok) {
+    throw new HealthRequestError(
+      `El backend respondió con HTTP ${response.status} al comprobar multimedia.`,
+      { status: response.status },
+    );
+  }
+
+  if (!payload?.media || !payload?.storage) {
+    throw new HealthRequestError('El estado multimedia informado no es válido.');
+  }
+
+  const toTool = (tool) => ({
+    available: tool?.available === true,
+    version: typeof tool?.version === 'string' ? tool.version : null,
+  });
+
+  return {
+    status: payload.status === 'degraded' ? 'degraded' : 'ok',
+    media: {
+      ffmpeg: toTool(payload.media.ffmpeg),
+      ffprobe: toTool(payload.media.ffprobe),
+    },
+    storage: {
+      recordingsCount: Number(payload.storage.recordingsCount) || 0,
+      recordingsSizeBytes: Number(payload.storage.recordingsSizeBytes) || 0,
+      availableBytes:
+        typeof payload.storage.availableBytes === 'number' ? payload.storage.availableBytes : null,
+      totalBytes:
+        typeof payload.storage.totalBytes === 'number' ? payload.storage.totalBytes : null,
+      writable: payload.storage.writable === true,
+    },
+    checkedAt: typeof payload.checkedAt === 'string' ? payload.checkedAt : null,
   };
 }

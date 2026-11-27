@@ -2,6 +2,7 @@ import process from 'node:process';
 import { createApp } from './app.js';
 import { getConfig } from './config/env.js';
 import { checkDatabase, closePool, getPool } from './db/pool.js';
+import { createStorage } from './storage/storage.js';
 
 const SHUTDOWN_TIMEOUT_MS = 5000;
 
@@ -19,6 +20,11 @@ const app = createApp({
   environment: config.environment,
   pool: getPool(),
   databaseConfigured: config.database.configured,
+  storage: createStorage(config.media),
+  mediaTools: {
+    ffmpegPath: config.media.ffmpegPath,
+    ffprobePath: config.media.ffprobePath,
+  },
 });
 
 const server = app.listen(config.port, config.host, () => {

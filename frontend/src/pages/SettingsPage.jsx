@@ -1,24 +1,93 @@
+import { RefreshCw } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import SystemStatusPanel from '../components/system/SystemStatusPanel.jsx';
 import DatabaseStatusPanel from '../components/system/DatabaseStatusPanel.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { useBackendStatus } from '../context/BackendStatusContext.jsx';
+import { useMediaHealth } from '../hooks/useMediaHealth.js';
+import { formatFileSize } from '../utils/recordings.js';
 
 /**
- * Construye la lista de integraciones. Backend y PostgreSQL reflejan el estado
- * real; las demás muestran la configuración del equipo.
+ * Construye la lista de integraciones con estado real de backend, PostgreSQL,
+ * FFmpeg/FFprobe y almacenamiento local.
  *
  * @param {{
  *   status: 'loading' | 'online' | 'offline',
  *   serverVersion: string | null,
  * }} database
+ * @param {{ status: 'loading' | 'ready' | 'error', data: object | null, error: string | null }} mediaHealth
  */
-function buildIntegrations(database) {
+function buildIntegrations(database, mediaHealth) {
   const databaseState = {
     loading: { state: 'Comprobando', tone: 'warning' },
     online: { state: 'Conectado', tone: 'success' },
     offline: { state: 'Sin conexión', tone: 'danger' },
   }[database.status];
+
+  let mediaItem;
+  let storageItem;
+
+  if (mediaHealth.status === 'loading') {
+    mediaItem = {
+      id: 'media',
+      name: 'FFmpeg / FFprobe',
+      detail: 'Comprobando disponibilidad local…',
+      state: 'Comprobando',
+      tone: 'warning',
+    };
+    storageItem = {
+      id: 'storage',
+      name: 'Almacenamiento local',
+      detail: 'Consultando carpeta storage/…',
+      state: 'Comprobando',
+      tone: 'warning',
+    };
+  } else if (mediaHealth.status === 'error' || !mediaHealth.data) {
+    mediaItem = {
+      id: 'media',
+      name: 'FFmpeg / FFprobe',
+      detail: mediaHealth.error ?? 'No se pudo consultar /api/health/media',
+      state: 'Sin datos',
+      tone: 'danger',
+    };
+    storageItem = {
+      id: 'storage',
+      name: 'Almacenamiento local',
+      detail: 'Requiere conexión con el backend',
+      state: 'Sin datos',
+      tone: 'danger',
+    };
+  } else {
+    const { ffmpeg, ffprobe } = mediaHealth.data.media;
+    const { storage } = mediaHealth.data;
+    const bothAvailable = ffmpeg.available && ffprobe.available;
+    const someAvailable = ffmpeg.available || ffprobe.available;
+
+    mediaItem = {
+      id: 'media',
+      name: 'FFmpeg / FFprobe',
+      detail: `FFmpeg: ${ffmpeg.available ? (ffmpeg.version ?? 'disponible') : 'no disponible'} · FFprobe: ${
+        ffprobe.available ? (ffprobe.version ?? 'disponible') : 'no disponible'
+      }`,
+      state: bothAvailable ? 'Disponible' : someAvailable ? 'Parcial' : 'No disponible',
+      tone: bothAvailable ? 'success' : someAvailable ? 'warning' : 'danger',
+    };
+
+    const diskPart =
+      storage.availableBytes !== null && storage.totalBytes !== null
+        ? ` · ${formatFileSize(storage.availableBytes)} libres de ${formatFileSize(storage.totalBytes)}`
+        : '';
+
+    storageItem = {
+      id: 'storage',
+      name: 'Almacenamiento local',
+      detail: `${storage.recordingsCount} grabaciones (${formatFileSize(
+        storage.recordingsSizeBytes,
+      )})${diskPart}`,
+      state: storage.writable ? 'Operativo' : 'Sin permisos de escritura',
+      tone: storage.writable ? 'success' : 'danger',
+    };
+  }
 
   return [
     {
@@ -37,20 +106,8 @@ function buildIntegrations(database) {
       state: databaseState.state,
       tone: databaseState.tone,
     },
-    {
-      id: 'media',
-      name: 'FFmpeg / FFprobe',
-      detail: '9.1 instalado localmente',
-      state: 'Pendiente de integración',
-      tone: 'warning',
-    },
-    {
-      id: 'storage',
-      name: 'Almacenamiento local',
-      detail: 'Carpeta storage/ reservada',
-      state: 'Pendiente de integración',
-      tone: 'warning',
-    },
+    mediaItem,
+    storageItem,
     {
       id: 'auth',
       name: 'Autenticación',
@@ -63,14 +120,30 @@ function buildIntegrations(database) {
 
 export default function SettingsPage() {
   const { database } = useBackendStatus();
-  const integrations = buildIntegrations(database);
+  const mediaHealth = useMediaHealth();
+  const integrations = buildIntegrations(database, mediaHealth);
 
   return (
     <div className="page">
       <PageHeader
         eyebrow="Administración"
         title="Configuración del sistema"
-        description="Estado técnico de los servicios locales y de las integraciones previstas."
+        description="Estado técnico real de los servicios locales, herramientas multimedia y almacenamiento."
+        actions={
+          <button
+            type="button"
+            className="button"
+            onClick={mediaHealth.reload}
+            disabled={mediaHealth.status === 'loading'}
+          >
+            <RefreshCw
+              size={14}
+              className={mediaHealth.status === 'loading' ? 'spin' : undefined}
+              aria-hidden="true"
+            />
+            Actualizar estado
+          </button>
+        }
       />
 
       <div className="settings-grid">
@@ -97,9 +170,9 @@ export default function SettingsPage() {
             </ul>
 
             <p className="inline-note">
-              El backend y PostgreSQL se comprueban en tiempo real mediante
-              <code>GET /api/health</code> y <code>GET /api/health/database</code>. El resto de
-              integraciones muestra la configuración del equipo, no una conexión activa.
+              Backend, PostgreSQL, FFmpeg/FFprobe y almacenamiento se comprueban en tiempo real
+              mediante <code>/api/health</code>, <code>/api/health/database</code> y{' '}
+              <code>/api/health/media</code>.
             </p>
           </div>
         </section>
@@ -131,6 +204,14 @@ export default function SettingsPage() {
             <li>
               <code>DB_PASSWORD</code>: contraseña del rol de aplicación. Solo se lee desde{' '}
               <code>backend/.env</code> y nunca se muestra en la interfaz.
+            </li>
+            <li>
+              <code>STORAGE_ROOT</code> y <code>RECORDINGS_MAX_BYTES</code>: directorio raíz de
+              almacenamiento y límite máximo por video (por defecto 250 MB).
+            </li>
+            <li>
+              <code>FFMPEG_PATH</code> y <code>FFPROBE_PATH</code>: rutas o ejecutables de
+              procesamiento multimedia.
             </li>
             <li>
               <code>TEST_DATABASE_URL</code>: base aislada para las pruebas de integración.

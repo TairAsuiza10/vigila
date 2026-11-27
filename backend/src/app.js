@@ -1,7 +1,10 @@
 import express from 'express';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createCamerasRouter } from './routes/cameras.routes.js';
+import { createRecordingsRouter } from './routes/recordings.routes.js';
 import { getPool } from './db/pool.js';
+import { getMediaConfig } from './config/env.js';
+import { createStorage } from './storage/storage.js';
 import { ALLOWED_APP_ERROR_STATUSES, AppError } from './errors/app-error.js';
 
 // Respuestas de error permitidas. El estado HTTP se valida contra esta lista
@@ -77,6 +80,8 @@ function resolveErrorResponse(error) {
  *   environment?: string,
  *   pool?: import('pg').Pool,
  *   databaseConfigured?: boolean,
+ *   storage?: ReturnType<typeof createStorage>,
+ *   mediaTools?: { ffmpegPath: string, ffprobePath: string },
  * }} [options]
  * @returns {import('express').Express}
  */
@@ -85,15 +90,25 @@ export function createApp({
   environment = 'development',
   pool,
   databaseConfigured,
+  storage,
+  mediaTools,
 } = {}) {
   const app = express();
   const activePool = pool ?? getPool();
   // Un pool inyectado (pruebas) se considera configurado salvo indicación contraria.
   const hasDatabase = databaseConfigured ?? Boolean(pool);
+  const mediaConfig = getMediaConfig();
+  const activeStorage = storage ?? createStorage(mediaConfig);
+  const activeTools = mediaTools ?? {
+    ffmpegPath: mediaConfig.ffmpegPath,
+    ffprobePath: mediaConfig.ffprobePath,
+  };
 
-  // Pool compartido por las rutas y las comprobaciones de estado.
+  // Pool y almacenamiento compartidos por las rutas y las comprobaciones de estado.
   app.locals.pool = activePool;
   app.locals.databaseConfigured = hasDatabase;
+  app.locals.storage = activeStorage;
+  app.locals.mediaTools = activeTools;
 
   // Oculta la tecnología del servidor en las respuestas HTTP.
   app.disable('x-powered-by');
@@ -103,6 +118,13 @@ export function createApp({
 
   app.use('/api/health', createHealthRouter({ version, environment }));
   app.use('/api/cameras', createCamerasRouter({ databaseConfigured: hasDatabase }));
+  app.use(
+    '/api/recordings',
+    createRecordingsRouter({
+      databaseConfigured: hasDatabase,
+      maxUploadBytes: activeStorage.maxUploadBytes,
+    }),
+  );
 
   // Ruta no encontrada: siempre responde JSON, nunca HTML.
   app.use((req, res) => {
@@ -138,6 +160,21 @@ export function createApp({
         status: 'error',
         code: 'CAMERA_NAME_CONFLICT',
         message: 'Ya existe una cámara con ese nombre.',
+      });
+      return;
+    }
+
+    // Una cámara con grabaciones no puede eliminarse: la relación se gestiona
+    // explícitamente desde el módulo de grabaciones.
+    if (
+      (error?.code === '23503' || error?.code === '23001') &&
+      error?.constraint === 'recordings_camera_fk'
+    ) {
+      res.status(409).json({
+        status: 'error',
+        code: 'CAMERA_HAS_RECORDINGS',
+        message:
+          'La cámara tiene grabaciones asociadas. Elimina primero sus grabaciones o reasígnalas.',
       });
       return;
     }

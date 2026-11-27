@@ -17,12 +17,13 @@ const FOCUSABLE_SELECTOR = [
  * @param {{
  *   title: string,
  *   description?: string,
+ *   size?: 'default' | 'wide',
  *   onClose: () => void,
  *   children: import('react').ReactNode,
  *   footer?: import('react').ReactNode,
  * }} props
  */
-export default function Modal({ title, description, onClose, children, footer }) {
+export default function Modal({ title, description, size = 'default', onClose, children, footer }) {
   const panelRef = useRef(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -100,7 +101,7 @@ export default function Modal({ title, description, onClose, children, footer })
     >
       <div
         ref={panelRef}
-        className="modal__panel"
+        className={`modal__panel modal__panel--${size}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

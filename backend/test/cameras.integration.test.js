@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { after, before, beforeEach, test } from 'node:test';
@@ -7,6 +9,7 @@ import { createApp } from '../src/app.js';
 import { loadEnvFile } from '../src/config/env.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createPool } from '../src/db/pool.js';
+import { createStorage } from '../src/storage/storage.js';
 
 loadEnvFile();
 
@@ -14,8 +17,8 @@ const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim();
 const MIGRATIONS_DIRECTORY = path.resolve(process.cwd(), '../database/migrations');
 
 /**
- * Las pruebas de integración solo se ejecutan contra una base cuyo nombre
- * contenga "test", para no tocar nunca la base de desarrollo.
+ * Las pruebas de integración solo se ejecutan contra la base aislada
+ * "vigila_test". Cualquier otro nombre se omite para no tocar datos de desarrollo.
  *
  * @param {string | undefined} url
  * @returns {boolean}
@@ -27,7 +30,7 @@ function isIsolatedTestDatabase(url) {
 
   try {
     const { pathname } = new URL(url);
-    return /test/i.test(pathname);
+    return decodeURIComponent(pathname.replace(/^\/+/, '')) === 'vigila_test';
   } catch {
     return false;
   }
@@ -41,23 +44,28 @@ const skip = canRun
 let pool;
 let server;
 let baseUrl;
+let tempRoot;
 
 before(async () => {
   if (!canRun) {
     return;
   }
 
+  // Almacenamiento temporal: estas pruebas nunca escriben en storage/ del proyecto.
+  tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vigila-cameras-test-'));
+  const storage = createStorage({ storageRoot: tempRoot, maxUploadBytes: 1024 * 1024 });
+
   pool = createPool({ connectionString: TEST_DATABASE_URL, configured: true });
   await runMigrations(pool, { directory: MIGRATIONS_DIRECTORY, log: () => {} });
 
-  server = createApp({ pool }).listen(0, '127.0.0.1');
+  server = createApp({ pool, storage }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
 beforeEach(async () => {
   if (pool) {
-    await pool.query('TRUNCATE TABLE cameras');
+    await pool.query('TRUNCATE TABLE recordings, cameras');
   }
 });
 
@@ -70,6 +78,10 @@ after(async () => {
 
   if (pool) {
     await pool.end();
+  }
+
+  if (tempRoot) {
+    await fs.rm(tempRoot, { recursive: true, force: true });
   }
 });
 
