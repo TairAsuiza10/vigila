@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { checkDatabase, getPool } from '../db/pool.js';
+import { getMediaHealth } from '../media/media-tools.js';
 
 /**
  * Rutas del recurso "health".
@@ -19,6 +20,18 @@ export function createHealthRouter({ version, environment }) {
       environment,
       uptimeSeconds: Number(process.uptime().toFixed(1)),
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Estado real de FFmpeg, FFprobe y del almacenamiento local.
+  router.get('/media', async (req, res) => {
+    const health = await getMediaHealth(req.app.locals.storage, req.app.locals.mediaTools);
+
+    res.status(200).json({
+      status: health.status,
+      media: health.media,
+      storage: health.storage,
+      checkedAt: health.checkedAt,
     });
   });
 

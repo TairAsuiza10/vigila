@@ -1,12 +1,17 @@
+import { Link } from 'react-router';
 import { Cctv, Film, ListChecks, Video } from 'lucide-react';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import StatCard from '../components/ui/StatCard.jsx';
 import VideoChannel from '../components/dashboard/VideoChannel.jsx';
 import RecentEventsPanel from '../components/dashboard/RecentEventsPanel.jsx';
 import InfrastructurePanel from '../components/dashboard/InfrastructurePanel.jsx';
+import { ROUTES } from '../config/navigation.js';
 import { useCameraSummary } from '../hooks/useCameraSummary.js';
-
-const CHANNELS = ['Canal 1', 'Canal 2', 'Canal 3', 'Canal 4'];
+import { useCameras } from '../hooks/useCameras.js';
+import { useChannelAssignments } from '../hooks/useChannelAssignments.js';
+import { useRecordingSummary } from '../hooks/useRecordingSummary.js';
+import { useRecordings } from '../hooks/useRecordings.js';
+import { formatFileSize } from '../utils/recordings.js';
 
 const PENDING_HINT = 'Pendiente de integración';
 
@@ -43,16 +48,44 @@ function buildCameraIndicators({ status, summary }) {
   };
 }
 
+/**
+ * Indicador real de grabaciones almacenadas en PostgreSQL y storage/recordings/.
+ *
+ * @param {{ status: string, summary: object | null }} recordingSummary
+ * @returns {{ value: string, hint: string }}
+ */
+function buildRecordingIndicator({ status, summary }) {
+  if (status === 'ready' && summary) {
+    return {
+      value: String(summary.total),
+      hint: `${summary.ready} listas · ${formatFileSize(summary.totalSizeBytes)}`,
+    };
+  }
+
+  if (status === 'loading') {
+    return { value: '—', hint: 'Consultando grabaciones…' };
+  }
+
+  return { value: '—', hint: 'No disponible · revisa PostgreSQL' };
+}
+
 export default function DashboardPage() {
   const cameraSummary = useCameraSummary();
+  const recordingSummary = useRecordingSummary();
+  const { cameras } = useCameras({ limit: 100 });
+  const { recordings } = useRecordings({ status: 'ready', limit: 100 });
+  const { channels, assign, clear } = useChannelAssignments();
+
   const indicators = buildCameraIndicators(cameraSummary);
+  const recordingIndicator = buildRecordingIndicator(recordingSummary);
+  const assignedCount = channels.filter((channel) => channel.recordingId !== '').length;
 
   return (
     <div className="dashboard">
       <PageHeader
         eyebrow="Centro de gestión"
         title="Dashboard"
-        description="Vista general del estado operativo de VIGILA. Los indicadores de cámaras se obtienen de PostgreSQL; eventos y grabaciones siguen pendientes."
+        description="Vista general de VIGILA. Cámaras, grabaciones, almacenamiento y estado multimedia reflejan datos reales; los eventos siguen pendientes."
       />
 
       <section className="stat-grid" aria-label="Indicadores del sistema">
@@ -69,7 +102,12 @@ export default function DashboardPage() {
           icon={Video}
         />
         <StatCard label="Incidencias" hint={PENDING_HINT} icon={ListChecks} />
-        <StatCard label="Grabaciones" hint={PENDING_HINT} icon={Film} />
+        <StatCard
+          label="Grabaciones"
+          value={recordingIndicator.value}
+          hint={recordingIndicator.hint}
+          icon={Film}
+        />
       </section>
 
       <div className="dashboard__columns">
@@ -78,12 +116,25 @@ export default function DashboardPage() {
             <h2 id="channels-title" className="section-heading__title">
               Canales de videovigilancia
             </h2>
-            <span className="section-heading__meta">4 canales · sin fuente configurada</span>
+            <span className="section-heading__meta">
+              {assignedCount} de 4 con grabación local ·{' '}
+              <Link className="text-link" to={ROUTES.monitor}>
+                Abrir monitor
+              </Link>
+            </span>
           </div>
 
           <div className="channel-grid">
-            {CHANNELS.map((channel) => (
-              <VideoChannel key={channel} label={channel} />
+            {channels.map((channel) => (
+              <VideoChannel
+                key={channel.channelId}
+                label={`Canal ${channel.channelId}`}
+                channel={channel}
+                cameras={cameras}
+                recordings={recordings}
+                onAssign={assign}
+                onClear={clear}
+              />
             ))}
           </div>
         </section>

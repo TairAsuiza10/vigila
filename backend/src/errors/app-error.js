@@ -23,7 +23,7 @@ export class AppError extends Error {
 }
 
 /** Estados HTTP que la API puede devolver mediante AppError. */
-export const ALLOWED_APP_ERROR_STATUSES = new Set([400, 404, 409, 503]);
+export const ALLOWED_APP_ERROR_STATUSES = new Set([400, 404, 409, 413, 503]);
 
 /**
  * Error de validación con el detalle por campo.
