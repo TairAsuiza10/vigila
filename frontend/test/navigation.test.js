@@ -7,19 +7,21 @@ import {
   NAVIGATION_GROUPS,
   NOT_FOUND_ROUTE,
   ROUTES,
+  canAccessNavItem,
+  filterNavigationGroups,
   findNavItemByPath,
 } from '../src/config/navigation.js';
 
-test('la navegación agrupa siete módulos en Monitoreo y Administración', () => {
+test('la navegación agrupa ocho módulos en Monitoreo y Administración', () => {
   assert.deepEqual(
     NAVIGATION_GROUPS.map((group) => group.label),
     ['Monitoreo', 'Administración'],
   );
 
-  assert.equal(NAV_ITEMS.length, 7);
+  assert.equal(NAV_ITEMS.length, 8);
   assert.deepEqual(
     NAV_ITEMS.map((item) => item.id),
-    ['dashboard', 'monitor', 'cameras', 'recordings', 'events', 'users', 'settings'],
+    ['dashboard', 'monitor', 'cameras', 'recordings', 'events', 'users', 'audit', 'settings'],
   );
 });
 
@@ -66,4 +68,24 @@ test('findNavItemByPath resuelve rutas conocidas y devuelve undefined en el rest
 test('la ruta comodín del 404 es independiente del menú', () => {
   assert.equal(NOT_FOUND_ROUTE, '*');
   assert.ok(!NAV_ITEMS.some((item) => item.path === NOT_FOUND_ROUTE));
+});
+
+test('cada rol ve únicamente los módulos permitidos', () => {
+  const admin = filterNavigationGroups('admin').flatMap((group) => group.items.map((item) => item.id));
+  const operator = filterNavigationGroups('operator').flatMap((group) =>
+    group.items.map((item) => item.id),
+  );
+  const observer = filterNavigationGroups('observer').flatMap((group) =>
+    group.items.map((item) => item.id),
+  );
+
+  assert.ok(admin.includes('users') && admin.includes('audit'));
+  assert.equal(operator.includes('users'), false);
+  assert.equal(operator.includes('audit'), false);
+  assert.ok(operator.includes('events'));
+  assert.deepEqual(observer, ['dashboard', 'monitor', 'cameras', 'recordings', 'events']);
+
+  assert.equal(canAccessNavItem({ roles: ['admin'] }, 'operator'), false);
+  assert.equal(canAccessNavItem({ roles: ['admin'] }, 'admin'), true);
+  assert.equal(canAccessNavItem({ roles: ['admin'] }, null), false);
 });

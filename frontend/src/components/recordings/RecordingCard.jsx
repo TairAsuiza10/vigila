@@ -18,7 +18,7 @@ import StatusBadge from '../ui/StatusBadge.jsx';
  *   onDelete: (recording: object) => void,
  * }} props
  */
-export default function RecordingCard({ recording, onPlay, onEdit, onDelete }) {
+export default function RecordingCard({ recording, canWrite = true, onPlay, onEdit, onDelete }) {
   const status = describeRecordingStatus(recording.status);
   const isReady = recording.status === 'ready';
 
@@ -104,24 +104,28 @@ export default function RecordingCard({ recording, onPlay, onEdit, onDelete }) {
             <Play size={14} aria-hidden="true" />
             Reproducir
           </button>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={() => onEdit(recording)}
-            aria-label={`Editar ${recording.title}`}
-            title="Editar metadatos"
-          >
-            <Pencil size={15} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="icon-button icon-button--danger"
-            onClick={() => onDelete(recording)}
-            aria-label={`Eliminar ${recording.title}`}
-            title="Eliminar"
-          >
-            <Trash2 size={15} aria-hidden="true" />
-          </button>
+          {canWrite ? (
+            <>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => onEdit(recording)}
+                aria-label={`Editar ${recording.title}`}
+                title="Editar metadatos"
+              >
+                <Pencil size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="icon-button icon-button--danger"
+                onClick={() => onDelete(recording)}
+                aria-label={`Eliminar ${recording.title}`}
+                title="Eliminar"
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
     </article>

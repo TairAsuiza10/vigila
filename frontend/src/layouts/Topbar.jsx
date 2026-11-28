@@ -1,10 +1,13 @@
-import { Menu } from 'lucide-react';
+import { useState } from 'react';
+import { LogOut, Menu } from 'lucide-react';
 import { useLocation } from 'react-router';
 import { findNavItemByPath } from '../config/navigation.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { roleLabel } from '../utils/roles.js';
 import BackendStatusPill from '../components/system/BackendStatusPill.jsx';
 
 /**
- * Barra superior con sección actual, acceso al menú móvil y estado del backend.
+ * Barra superior con sección actual, usuario autenticado y cierre de sesión.
  *
  * @param {{
  *   onOpenMobile: () => void,
@@ -14,7 +17,19 @@ import BackendStatusPill from '../components/system/BackendStatusPill.jsx';
  */
 export default function Topbar({ onOpenMobile, mobileOpen, menuButtonRef }) {
   const { pathname } = useLocation();
+  const { user, logout } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
   const currentItem = findNavItemByPath(pathname);
+
+  async function handleLogout() {
+    setLoggingOut(true);
+
+    try {
+      await logout();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   return (
     <header className="topbar">
@@ -34,6 +49,23 @@ export default function Topbar({ onOpenMobile, mobileOpen, menuButtonRef }) {
 
       <div className="topbar__actions">
         <BackendStatusPill />
+
+        {user ? (
+          <div className="topbar__user" title={`${user.email} · ${roleLabel(user.role)}`}>
+            <span className="topbar__user-name">{user.name}</span>
+            <span className="topbar__user-role">{roleLabel(user.role)}</span>
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          className="button button--ghost topbar__logout"
+          onClick={handleLogout}
+          disabled={loggingOut}
+        >
+          <LogOut size={15} aria-hidden="true" />
+          {loggingOut ? 'Saliendo…' : 'Cerrar sesión'}
+        </button>
       </div>
     </header>
   );

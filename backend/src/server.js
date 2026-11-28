@@ -25,6 +25,7 @@ const app = createApp({
     ffmpegPath: config.media.ffmpegPath,
     ffprobePath: config.media.ffprobePath,
   },
+  auth: config.auth,
 });
 
 const server = app.listen(config.port, config.host, () => {

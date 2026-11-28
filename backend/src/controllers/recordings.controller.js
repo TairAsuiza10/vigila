@@ -12,6 +12,7 @@ import {
   updateRecordingById,
 } from '../repositories/recordings.repository.js';
 import { processRecording } from '../services/recordings.processor.js';
+import { recordAudit } from '../services/audit.service.js';
 import {
   ensureStorageDirs,
   moveFile,
@@ -283,6 +284,14 @@ export async function createRecordingHandler(req, res) {
       );
     });
 
+    await recordAudit(pool, {
+      user: req.auth.user,
+      action: 'recording.create',
+      resourceType: 'recording',
+      resourceId: recordingId,
+      details: `cámara=${fields.value.cameraId}`,
+    });
+
     res.location(`/api/recordings/${recordingId}`);
     res.status(202).json({ data: recording });
   } catch (error) {
@@ -334,6 +343,14 @@ export async function updateRecordingHandler(req, res) {
     throw notFoundError();
   }
 
+  await recordAudit(pool, {
+    user: req.auth.user,
+    action: 'recording.update',
+    resourceType: 'recording',
+    resourceId: recording.id,
+    details: `cámara=${recording.cameraId}`,
+  });
+
   res.status(200).json({ data: recording });
 }
 
@@ -372,6 +389,14 @@ export async function deleteRecordingHandler(req, res) {
   await Promise.all(
     [...fileCandidates].map((relativePath) => removeStoredFile(storage, relativePath)),
   );
+
+  await recordAudit(pool, {
+    user: req.auth.user,
+    action: 'recording.delete',
+    resourceType: 'recording',
+    resourceId: req.params.id,
+    details: null,
+  });
 
   res.status(204).end();
 }

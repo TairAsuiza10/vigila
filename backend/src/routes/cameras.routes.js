@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { AppError } from '../errors/app-error.js';
+import { WRITE_ROLES, requireAuth, requireRole } from '../middleware/auth.js';
 import {
   createCameraHandler,
   deleteCameraHandler,
@@ -39,11 +40,13 @@ export function createCamerasRouter({ databaseConfigured = true } = {}) {
     return router;
   }
 
+  router.use(requireAuth);
+
   router.get('/', listCamerasHandler);
   router.get('/:id', getCameraHandler);
-  router.post('/', createCameraHandler);
-  router.put('/:id', updateCameraHandler);
-  router.delete('/:id', deleteCameraHandler);
+  router.post('/', requireRole(...WRITE_ROLES), createCameraHandler);
+  router.put('/:id', requireRole(...WRITE_ROLES), updateCameraHandler);
+  router.delete('/:id', requireRole(...WRITE_ROLES), deleteCameraHandler);
 
   return router;
 }

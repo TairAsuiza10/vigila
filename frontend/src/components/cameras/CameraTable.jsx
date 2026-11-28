@@ -13,6 +13,8 @@ import StatusBadge from '../ui/StatusBadge.jsx';
  * }} props
  */
 export default function CameraTable({ cameras, onEdit, onDelete }) {
+  const canWrite = Boolean(onEdit && onDelete);
+
   return (
     <div className="table-wrapper">
       <table className="data-table">
@@ -24,9 +26,11 @@ export default function CameraTable({ cameras, onEdit, onDelete }) {
             <th scope="col">Descripción</th>
             <th scope="col">Estado</th>
             <th scope="col">Actualizada</th>
-            <th scope="col" className="data-table__actions-header">
-              Acciones
-            </th>
+            {canWrite ? (
+              <th scope="col" className="data-table__actions-header">
+                Acciones
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -50,28 +54,30 @@ export default function CameraTable({ cameras, onEdit, onDelete }) {
                     PLACEHOLDER
                   )}
                 </td>
-                <td>
-                  <div className="table-actions">
-                    <button
-                      type="button"
-                      className="icon-button"
-                      onClick={() => onEdit(camera)}
-                      aria-label={`Editar ${camera.name}`}
-                      title="Editar"
-                    >
-                      <Pencil size={15} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button icon-button--danger"
-                      onClick={() => onDelete(camera)}
-                      aria-label={`Eliminar ${camera.name}`}
-                      title="Eliminar"
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                </td>
+                {canWrite ? (
+                  <td>
+                    <div className="table-actions">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => onEdit(camera)}
+                        aria-label={`Editar ${camera.name}`}
+                        title="Editar"
+                      >
+                        <Pencil size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button icon-button--danger"
+                        onClick={() => onDelete(camera)}
+                        aria-label={`Eliminar ${camera.name}`}
+                        title="Eliminar"
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                ) : null}
               </tr>
             );
           })}

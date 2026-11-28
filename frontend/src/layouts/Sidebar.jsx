@@ -1,7 +1,8 @@
 import { NavLink } from 'react-router';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { HOME_ROUTE, NAVIGATION_GROUPS } from '../config/navigation.js';
+import { HOME_ROUTE, filterNavigationGroups } from '../config/navigation.js';
 import { getNavIcon } from '../components/icons.js';
+import { useAuth } from '../context/AuthContext.jsx';
 
 /**
  * Enlace de navegación con estado activo y etiqueta accesible.
@@ -44,6 +45,9 @@ export default function Sidebar({
   onNavigate,
   sidebarRef,
 }) {
+  const { role } = useAuth();
+  const groups = filterNavigationGroups(role);
+
   const className = [
     'sidebar',
     collapsed ? 'sidebar--collapsed' : '',
@@ -73,7 +77,7 @@ export default function Sidebar({
       </div>
 
       <nav className="sidebar__nav">
-        {NAVIGATION_GROUPS.map((group) => (
+        {groups.map((group) => (
           <section key={group.id} className="nav-group" aria-labelledby={`nav-group-${group.id}`}>
             <h2 id={`nav-group-${group.id}`} className="nav-group__title">
               {collapsed ? <span className="visually-hidden">{group.label}</span> : group.label}

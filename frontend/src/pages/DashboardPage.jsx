@@ -9,11 +9,10 @@ import { ROUTES } from '../config/navigation.js';
 import { useCameraSummary } from '../hooks/useCameraSummary.js';
 import { useCameras } from '../hooks/useCameras.js';
 import { useChannelAssignments } from '../hooks/useChannelAssignments.js';
+import { useEventSummary } from '../hooks/useEventSummary.js';
 import { useRecordingSummary } from '../hooks/useRecordingSummary.js';
 import { useRecordings } from '../hooks/useRecordings.js';
 import { formatFileSize } from '../utils/recordings.js';
-
-const PENDING_HINT = 'Pendiente de integración';
 
 /**
  * Indicadores del inventario de cámaras obtenidos de PostgreSQL.
@@ -69,15 +68,38 @@ function buildRecordingIndicator({ status, summary }) {
   return { value: '—', hint: 'No disponible · revisa PostgreSQL' };
 }
 
+/**
+ * Indicador real de eventos pendientes.
+ *
+ * @param {{ status: string, summary: object | null }} eventSummary
+ * @returns {{ value: string, hint: string }}
+ */
+function buildEventIndicator({ status, summary }) {
+  if (status === 'ready' && summary) {
+    return {
+      value: String(summary.pending + summary.inReview),
+      hint: `${summary.total} registrados · ${summary.critical} críticos sin resolver`,
+    };
+  }
+
+  if (status === 'loading') {
+    return { value: '—', hint: 'Consultando eventos…' };
+  }
+
+  return { value: '—', hint: 'No disponible · revisa PostgreSQL' };
+}
+
 export default function DashboardPage() {
   const cameraSummary = useCameraSummary();
   const recordingSummary = useRecordingSummary();
+  const eventSummary = useEventSummary();
   const { cameras } = useCameras({ limit: 100 });
   const { recordings } = useRecordings({ status: 'ready', limit: 100 });
   const { channels, assign, clear } = useChannelAssignments();
 
   const indicators = buildCameraIndicators(cameraSummary);
   const recordingIndicator = buildRecordingIndicator(recordingSummary);
+  const eventIndicator = buildEventIndicator(eventSummary);
   const assignedCount = channels.filter((channel) => channel.recordingId !== '').length;
 
   return (
@@ -85,7 +107,7 @@ export default function DashboardPage() {
       <PageHeader
         eyebrow="Centro de gestión"
         title="Dashboard"
-        description="Vista general de VIGILA. Cámaras, grabaciones, almacenamiento y estado multimedia reflejan datos reales; los eventos siguen pendientes."
+        description="Vista general de VIGILA. Cámaras, grabaciones, eventos, almacenamiento y estado multimedia reflejan datos reales de PostgreSQL y del backend local."
       />
 
       <section className="stat-grid" aria-label="Indicadores del sistema">
@@ -101,7 +123,12 @@ export default function DashboardPage() {
           hint={indicators.enabled.hint}
           icon={Video}
         />
-        <StatCard label="Incidencias" hint={PENDING_HINT} icon={ListChecks} />
+        <StatCard
+          label="Eventos abiertos"
+          value={eventIndicator.value}
+          hint={eventIndicator.hint}
+          icon={ListChecks}
+        />
         <StatCard
           label="Grabaciones"
           value={recordingIndicator.value}

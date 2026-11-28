@@ -19,6 +19,8 @@ const DEFAULT_STORAGE_ROOT = path.resolve(BACKEND_ROOT, '..', 'storage');
 const DEFAULT_MAX_UPLOAD_BYTES = 262_144_000; // 250 MB
 const DEFAULT_FFMPEG_PATH = 'ffmpeg';
 const DEFAULT_FFPROBE_PATH = 'ffprobe';
+const DEFAULT_SESSION_TTL_HOURS = 8;
+const DEFAULT_BCRYPT_ROUNDS = 12;
 
 /**
  * Carga el archivo .env con la API nativa de Node.js (process.loadEnvFile).
@@ -157,6 +159,35 @@ export function getMediaConfig(env = process.env) {
 }
 
 /**
+ * Construye la configuración de autenticación y cookies.
+ *
+ * @param {NodeJS.ProcessEnv} [env] Variables de entorno a interpretar.
+ * @returns {{ sessionTtlSeconds: number, bcryptRounds: number, secure: boolean }}
+ */
+export function getAuthConfig(env = process.env) {
+  const ttlHours = parsePositiveInt(
+    env.SESSION_TTL_HOURS,
+    DEFAULT_SESSION_TTL_HOURS,
+    'SESSION_TTL_HOURS',
+  );
+  const bcryptRounds = parsePositiveInt(env.BCRYPT_ROUNDS, DEFAULT_BCRYPT_ROUNDS, 'BCRYPT_ROUNDS');
+
+  if (ttlHours < 1 || ttlHours > 168) {
+    throw new Error('SESSION_TTL_HOURS inválido: debe estar entre 1 y 168 horas.');
+  }
+
+  if (bcryptRounds < 10 || bcryptRounds > 14) {
+    throw new Error('BCRYPT_ROUNDS inválido: debe estar entre 10 y 14.');
+  }
+
+  return {
+    sessionTtlSeconds: ttlHours * 3600,
+    bcryptRounds,
+    secure: env.COOKIE_SECURE === 'true' || env.NODE_ENV === 'production',
+  };
+}
+
+/**
  * Construye la configuración del servidor a partir de las variables de entorno.
  * Nunca lanza una excepción por falta de .env; solo por valores inválidos.
  *
@@ -167,6 +198,7 @@ export function getMediaConfig(env = process.env) {
  *   serviceVersion: string,
  *   database: ReturnType<typeof getDatabaseConfig>,
  *   media: ReturnType<typeof getMediaConfig>,
+ *   auth: ReturnType<typeof getAuthConfig>,
  * }}
  */
 export function getConfig() {
@@ -179,5 +211,6 @@ export function getConfig() {
     serviceVersion: SERVICE_VERSION,
     database: getDatabaseConfig(),
     media: getMediaConfig(),
+    auth: getAuthConfig(),
   };
 }

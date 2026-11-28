@@ -11,6 +11,7 @@ import {
   listCameras,
   updateCameraById,
 } from '../repositories/cameras.repository.js';
+import { recordAudit } from '../services/audit.service.js';
 
 /**
  * @param {import('express').Request} req
@@ -91,6 +92,14 @@ export async function createCameraHandler(req, res) {
 
   const camera = await insertCamera(getPoolFrom(req), value);
 
+  await recordAudit(getPoolFrom(req), {
+    user: req.auth.user,
+    action: 'camera.create',
+    resourceType: 'camera',
+    resourceId: camera.id,
+    details: `estado=${camera.status}`,
+  });
+
   res.location(`/api/cameras/${camera.id}`);
   res.status(201).json({ data: camera });
 }
@@ -118,6 +127,14 @@ export async function updateCameraHandler(req, res) {
     throw notFoundError();
   }
 
+  await recordAudit(getPoolFrom(req), {
+    user: req.auth.user,
+    action: 'camera.update',
+    resourceType: 'camera',
+    resourceId: camera.id,
+    details: `estado=${camera.status}`,
+  });
+
   res.status(200).json({ data: camera });
 }
 
@@ -137,6 +154,14 @@ export async function deleteCameraHandler(req, res) {
   if (!deleted) {
     throw notFoundError();
   }
+
+  await recordAudit(getPoolFrom(req), {
+    user: req.auth.user,
+    action: 'camera.delete',
+    resourceType: 'camera',
+    resourceId: req.params.id,
+    details: null,
+  });
 
   res.status(204).end();
 }

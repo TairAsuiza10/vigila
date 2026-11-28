@@ -1,10 +1,12 @@
 import { Link } from 'react-router';
-import { Database, HardDrive, Shield, Video } from 'lucide-react';
+import { Database, HardDrive, ScrollText, Shield, Video } from 'lucide-react';
 import { ROUTES } from '../../config/navigation.js';
 import { useBackendStatus } from '../../context/BackendStatusContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useMediaHealth } from '../../hooks/useMediaHealth.js';
 import { formatLatency, formatTimestamp, formatUptime, PLACEHOLDER } from '../../utils/format.js';
 import { formatFileSize } from '../../utils/recordings.js';
+import { roleLabel } from '../../utils/roles.js';
 import StatusBadge from '../ui/StatusBadge.jsx';
 
 const STATUS_BADGE = {
@@ -89,6 +91,7 @@ function buildStorageRow(mediaHealth) {
  */
 export default function InfrastructurePanel() {
   const { status, data, latencyMs, checkedAt, database } = useBackendStatus();
+  const { user } = useAuth();
   const mediaHealth = useMediaHealth();
   const backendBadge = STATUS_BADGE[status];
   const databaseBadge = STATUS_BADGE[database.status];
@@ -170,16 +173,38 @@ export default function InfrastructurePanel() {
               <Shield size={15} />
             </span>
             <div className="infra-item__text">
-              <p className="infra-item__title">Autenticación</p>
-              <p className="infra-item__detail">No implementada en esta etapa</p>
+              <p className="infra-item__title">Sesión y autenticación</p>
+              <p className="infra-item__detail">
+                {user
+                  ? `${user.name} · ${user.email} · cookie HttpOnly con CSRF y expiración`
+                  : 'Sin sesión activa'}
+              </p>
             </div>
-            <StatusBadge tone="neutral">No implementada</StatusBadge>
+            <StatusBadge tone={user ? 'success' : 'warning'}>
+              {user ? roleLabel(user.role) : 'Sin sesión'}
+            </StatusBadge>
+          </li>
+
+          <li className="infra-item">
+            <span className="infra-item__icon" aria-hidden="true">
+              <ScrollText size={15} />
+            </span>
+            <div className="infra-item__text">
+              <p className="infra-item__title">Auditoría</p>
+              <p className="infra-item__detail">
+                Acciones de sesión, usuarios, cámaras, grabaciones y eventos registradas en
+                PostgreSQL.
+              </p>
+            </div>
+            <StatusBadge tone="success">Activa</StatusBadge>
           </li>
         </ul>
 
-        <Link className="text-link" to={ROUTES.settings}>
-          Ver configuración del sistema
-        </Link>
+        {user && user.role !== 'observer' ? (
+          <Link className="text-link" to={ROUTES.settings}>
+            Ver configuración del sistema
+          </Link>
+        ) : null}
       </div>
     </section>
   );

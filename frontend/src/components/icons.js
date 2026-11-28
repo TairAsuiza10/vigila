@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ListChecks,
   MonitorPlay,
+  ScrollText,
   Settings,
   Users,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ export const NAV_ICONS = {
   Film,
   ListChecks,
   Users,
+  ScrollText,
   Settings,
 };
 
