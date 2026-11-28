@@ -6,11 +6,9 @@ import VideoChannel from '../components/dashboard/VideoChannel.jsx';
 import RecentEventsPanel from '../components/dashboard/RecentEventsPanel.jsx';
 import InfrastructurePanel from '../components/dashboard/InfrastructurePanel.jsx';
 import { ROUTES } from '../config/navigation.js';
-import { useCameraSummary } from '../hooks/useCameraSummary.js';
 import { useCameras } from '../hooks/useCameras.js';
 import { useChannelAssignments } from '../hooks/useChannelAssignments.js';
-import { useEventSummary } from '../hooks/useEventSummary.js';
-import { useRecordingSummary } from '../hooks/useRecordingSummary.js';
+import { useEvents } from '../hooks/useEvents.js';
 import { useRecordings } from '../hooks/useRecordings.js';
 import { formatFileSize } from '../utils/recordings.js';
 
@@ -90,16 +88,23 @@ function buildEventIndicator({ status, summary }) {
 }
 
 export default function DashboardPage() {
-  const cameraSummary = useCameraSummary();
-  const recordingSummary = useRecordingSummary();
-  const eventSummary = useEventSummary();
-  const { cameras } = useCameras({ limit: 100 });
-  const { recordings } = useRecordings({ status: 'ready', limit: 100 });
+  const cameraData = useCameras({ limit: 100 });
+  const recordingData = useRecordings({ status: 'ready', limit: 100 });
+  const eventData = useEvents({ limit: 5 });
   const { channels, assign, clear } = useChannelAssignments();
 
-  const indicators = buildCameraIndicators(cameraSummary);
-  const recordingIndicator = buildRecordingIndicator(recordingSummary);
-  const eventIndicator = buildEventIndicator(eventSummary);
+  const indicators = buildCameraIndicators({
+    status: cameraData.status,
+    summary: cameraData.meta,
+  });
+  const recordingIndicator = buildRecordingIndicator({
+    status: recordingData.status,
+    summary: recordingData.meta,
+  });
+  const eventIndicator = buildEventIndicator({
+    status: eventData.status,
+    summary: eventData.meta,
+  });
   const assignedCount = channels.filter((channel) => channel.recordingId !== '').length;
 
   return (
@@ -157,8 +162,8 @@ export default function DashboardPage() {
                 key={channel.channelId}
                 label={`Canal ${channel.channelId}`}
                 channel={channel}
-                cameras={cameras}
-                recordings={recordings}
+                cameras={cameraData.cameras}
+                recordings={recordingData.recordings}
                 onAssign={assign}
                 onClear={clear}
               />
@@ -167,7 +172,11 @@ export default function DashboardPage() {
         </section>
 
         <aside className="dashboard__aside" aria-label="Eventos e infraestructura">
-          <RecentEventsPanel />
+          <RecentEventsPanel
+            events={eventData.events}
+            status={eventData.status}
+            error={eventData.error}
+          />
           <InfrastructurePanel />
         </aside>
       </div>

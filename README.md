@@ -2,6 +2,13 @@
 
 Sistema de Gestión y Videovigilancia con Arquitectura Escalable en la Nube.
 
+**Versión 1.0.0** — prototipo académico local. La propuesta AWS es conceptual y no está
+desplegada.
+
+[Documentación](#documentación) · [Arquitectura](docs/architecture.md) ·
+[API](docs/api.md) · [Instalación](docs/installation.md) ·
+[Seguridad](docs/security.md) · [Limitaciones](docs/limitations.md) · [CHANGELOG](CHANGELOG.md)
+
 ## Proyecto académico - SENATI
 
 ## Tecnologías
@@ -40,6 +47,9 @@ Etapas completadas:
    roles administrador/operador/observador; gestión de usuarios, eventos manuales y
    auditoría. El backend comprueba permisos en cada solicitud y protege también la
    reproducción de videos y miniaturas.
+6. Bloque D: estabilización y entrega 1.0.0. Cola de procesamiento con concurrencia
+   limitada, recuperación de grabaciones interrumpidas, limpieza de temporales, cierre
+   ordenado, límite bcrypt por bytes, CI con PostgreSQL/FFmpeg y documentación completa.
 
 Las cámaras son registros administrativos simulados: no hay conexiones físicas, RTSP ni
 streaming. Las grabaciones son archivos locales importados manualmente y **nunca** se
@@ -93,8 +103,25 @@ VIGILA/
 │       ├── 003_create_auth.sql
 │       └── 004_create_events.sql
 ├── storage/          Almacenamiento local de grabaciones (excluido de Git)
-└── docs/             Documentación técnica y arquitectura AWS (pendiente)
+├── docs/             Documentación técnica, manual y propuesta AWS
+├── .github/          Workflow de integración continua
+└── README.md
 ```
+
+## Documentación
+
+| Documento | Contenido |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | Arquitectura general, autenticación y multimedia |
+| [docs/database.md](docs/database.md) | Modelo ER, diccionario de datos e índices |
+| [docs/api.md](docs/api.md) | Endpoints, permisos, errores y ejemplos |
+| [docs/installation.md](docs/installation.md) | Instalación en Windows y CI |
+| [docs/user-manual.md](docs/user-manual.md) | Manual de usuario por rol |
+| [docs/security.md](docs/security.md) | Controles y limitaciones de seguridad |
+| [docs/testing.md](docs/testing.md) | Estrategia, aislamiento y resultados |
+| [docs/aws-architecture.md](docs/aws-architecture.md) | Propuesta conceptual AWS |
+| [docs/limitations.md](docs/limitations.md) | Limitaciones reales del prototipo |
+| [CHANGELOG.md](CHANGELOG.md) | Historial de versiones |
 
 ## Requisitos
 
@@ -321,6 +348,17 @@ compatibles) se convierten a MP4 H.264/AAC con FFmpeg durante el procesamiento.
 La vista de grabaciones vuelve a consultar la API mientras existan archivos en
 `processing`, para reflejar el resultado sin recargar la página.
 
+### Procesamiento, cola y recuperación
+
+- Los trabajos multimedia pasan por una cola en memoria con concurrencia limitada
+  (`FFMPEG_CONCURRENCY`, 1–4; por defecto 2).
+- Al arrancar se reencolan las grabaciones que quedaron en `processing` más de
+  `PROCESSING_STALE_MINUTES` (15 por defecto), sin tocar trabajos recientes.
+- Las subidas temporales antiguas de `storage/tmp` se eliminan al iniciar.
+- Al apagar, la cola deja de aceptar trabajos y espera brevemente a los activos; los
+  pendientes se recuperan en el siguiente arranque.
+- La recuperación y la limpieza se registran en la consola del backend.
+
 ### Almacenamiento
 
 ```
@@ -403,9 +441,28 @@ profundas, por lo que `/configuracion` funciona al recargar. Si en el futuro se 
 en un hosting estático, habrá que configurar la reescritura de todas las rutas hacia
 `index.html`.
 
+## Integración continua
+
+`.github/workflows/ci.yml` se ejecuta en Ubuntu con:
+
+- PostgreSQL 18 como servicio (`vigila_test`).
+- FFmpeg y FFprobe instalados por `apt`.
+- `npm ci` en backend y frontend.
+- Pruebas backend y frontend.
+- `npm run build`.
+
+El workflow define `CI=true`. Si falta `TEST_DATABASE_URL` válida o FFmpeg/FFprobe, las
+pruebas fallan explícitamente en lugar de omitirse.
+
 ## Pruebas
 
 Todas usan `node:test` y `node:assert` nativos, sin frameworks externos.
+
+| Suite | Pruebas |
+| --- | --- |
+| Backend | **107** |
+| Frontend | **58** |
+| Total | **165** |
 
 **Backend:**
 
@@ -521,7 +578,7 @@ Respuesta de ejemplo de `GET /api/health`:
 {
   "status": "ok",
   "service": "vigila-backend",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "environment": "development",
   "uptimeSeconds": 12.4,
   "timestamp": "2026-11-26T16:53:26.646Z"
@@ -685,6 +742,8 @@ de datos requieren configurarlo. La forma recomendada es ejecutar
 | `RECORDINGS_MAX_BYTES`| `262144000`       | Tamaño máximo por video (250 MB)         |
 | `FFMPEG_PATH`         | `ffmpeg`          | Ejecutable o ruta de FFmpeg              |
 | `FFPROBE_PATH`        | `ffprobe`         | Ejecutable o ruta de FFprobe             |
+| `FFMPEG_CONCURRENCY`  | `2`               | FFmpeg simultáneos en la cola (1-4)      |
+| `PROCESSING_STALE_MINUTES` | `15`        | Umbral para reencolar `processing`       |
 | `SESSION_TTL_HOURS`   | `8`               | Duración de la sesión en horas (1-168)   |
 | `BCRYPT_ROUNDS`       | `12`              | Coste bcrypt (10-14)                     |
 | `COOKIE_SECURE`       | `false`           | Cookies `Secure` para HTTPS futuro       |
@@ -717,6 +776,7 @@ Medidas aplicadas en este prototipo local:
 - La reproducción usa HTTP Range validado; un rango inválido responde 416.
 - Las rutas internas de almacenamiento no se devuelven en la API.
 - Contraseñas con bcrypt; la API nunca devuelve hashes.
+- Límite de contraseña de 72 bytes para evitar el truncamiento de bcrypt.
 - Sesiones opacas en PostgreSQL: solo se guarda SHA-256 del token y del CSRF.
 - Cookies de sesión `HttpOnly` y `SameSite=Lax`; `Secure` configurable para HTTPS.
 - CSRF de doble envío en todas las operaciones que modifican datos, con rotación al
@@ -731,6 +791,8 @@ Medidas aplicadas en este prototipo local:
   el despliegue es HTTPS/Secure.
 - La reproducción de videos y miniaturas también exige sesión, sin perder HTTP Range.
 - Auditoría de acciones sin contraseñas, hashes ni tokens.
+- La cola limita FFmpeg simultáneos y recupera trabajos interrumpidos sin tocar los recientes.
+- `npm audit` sin vulnerabilidades conocidas en backend ni frontend al preparar 1.0.0.
 - `storage/`, los videos, las miniaturas, los archivos temporales y `.env` están
   excluidos de Git.
 

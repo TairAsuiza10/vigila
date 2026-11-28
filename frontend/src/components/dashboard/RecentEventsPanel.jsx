@@ -1,17 +1,17 @@
 import { ListChecks, Loader2 } from 'lucide-react';
 import { Link } from 'react-router';
 import { ROUTES } from '../../config/navigation.js';
-import { useEvents } from '../../hooks/useEvents.js';
 import { describeEventSeverity, eventTypeLabel } from '../../utils/events.js';
 import { formatTimestamp } from '../../utils/format.js';
 import StatusBadge from '../ui/StatusBadge.jsx';
 
 /**
- * Panel de eventos recientes con datos reales de PostgreSQL.
+ * Panel de eventos recientes. Recibe los datos del dashboard para evitar
+ * una segunda solicitud al mismo endpoint.
+ *
+ * @param {{ events: Array<object>, status: string, error: string | null }} props
  */
-export default function RecentEventsPanel() {
-  const { status, events, error } = useEvents({ limit: 5 });
-
+export default function RecentEventsPanel({ events = [], status = 'loading', error = null }) {
   return (
     <section className="panel" aria-labelledby="recent-events-title">
       <header className="panel__header">

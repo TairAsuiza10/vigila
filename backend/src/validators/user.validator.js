@@ -15,7 +15,8 @@ export const USER_LIMITS = {
   nameMax: 120,
   emailMax: 254,
   passwordMin: 12,
-  passwordMax: 128,
+  passwordMax: 72,
+  passwordMaxBytes: 72,
   searchMax: 254,
   listDefault: 25,
   listMax: 100,
@@ -51,8 +52,11 @@ export function validatePasswordStrength(value) {
     return `La contraseña debe tener al menos ${USER_LIMITS.passwordMin} caracteres.`;
   }
 
-  if (value.length > USER_LIMITS.passwordMax) {
-    return `La contraseña no puede superar los ${USER_LIMITS.passwordMax} caracteres.`;
+  if (
+    value.length > USER_LIMITS.passwordMax ||
+    Buffer.byteLength(value, 'utf8') > USER_LIMITS.passwordMaxBytes
+  ) {
+    return `La contraseña no puede superar los ${USER_LIMITS.passwordMaxBytes} bytes (límite de bcrypt).`;
   }
 
   if (!/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(value) || !/\d/.test(value)) {
@@ -210,8 +214,10 @@ export function validateLogin(payload) {
     errors.push({ field: 'email', message: 'El correo electrónico no es válido.' });
   }
 
-  if (password.length === 0 || password.length > USER_LIMITS.passwordMax) {
+  if (password.length === 0) {
     errors.push({ field: 'password', message: 'La contraseña es obligatoria.' });
+  } else if (Buffer.byteLength(password, 'utf8') > USER_LIMITS.passwordMaxBytes) {
+    errors.push({ field: 'password', message: 'La contraseña no es válida.' });
   }
 
   return {

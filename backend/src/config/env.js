@@ -8,7 +8,7 @@ const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const DEFAULT_PORT = 3000;
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_ENVIRONMENT = 'development';
-const SERVICE_VERSION = '0.1.0';
+const SERVICE_VERSION = '1.0.0';
 
 const DEFAULT_DB_HOST = '127.0.0.1';
 const DEFAULT_DB_PORT = 5433;
@@ -19,6 +19,8 @@ const DEFAULT_STORAGE_ROOT = path.resolve(BACKEND_ROOT, '..', 'storage');
 const DEFAULT_MAX_UPLOAD_BYTES = 262_144_000; // 250 MB
 const DEFAULT_FFMPEG_PATH = 'ffmpeg';
 const DEFAULT_FFPROBE_PATH = 'ffprobe';
+const DEFAULT_FFMPEG_CONCURRENCY = 2;
+const DEFAULT_PROCESSING_STALE_MINUTES = 15;
 const DEFAULT_SESSION_TTL_HOURS = 8;
 const DEFAULT_BCRYPT_ROUNDS = 12;
 
@@ -143,9 +145,30 @@ export function parsePositiveInt(value, fallback, name) {
  *   maxUploadBytes: number,
  *   ffmpegPath: string,
  *   ffprobePath: string,
+ *   ffmpegConcurrency: number,
+ *   processingStaleMinutes: number,
  * }}
  */
 export function getMediaConfig(env = process.env) {
+  const ffmpegConcurrency = parsePositiveInt(
+    env.FFMPEG_CONCURRENCY,
+    DEFAULT_FFMPEG_CONCURRENCY,
+    'FFMPEG_CONCURRENCY',
+  );
+  const processingStaleMinutes = parsePositiveInt(
+    env.PROCESSING_STALE_MINUTES,
+    DEFAULT_PROCESSING_STALE_MINUTES,
+    'PROCESSING_STALE_MINUTES',
+  );
+
+  if (ffmpegConcurrency < 1 || ffmpegConcurrency > 4) {
+    throw new Error('FFMPEG_CONCURRENCY inválido: debe estar entre 1 y 4.');
+  }
+
+  if (processingStaleMinutes < 1 || processingStaleMinutes > 1440) {
+    throw new Error('PROCESSING_STALE_MINUTES inválido: debe estar entre 1 y 1440.');
+  }
+
   return {
     storageRoot: env.STORAGE_ROOT?.trim() || DEFAULT_STORAGE_ROOT,
     maxUploadBytes: parsePositiveInt(
@@ -155,6 +178,8 @@ export function getMediaConfig(env = process.env) {
     ),
     ffmpegPath: env.FFMPEG_PATH?.trim() || DEFAULT_FFMPEG_PATH,
     ffprobePath: env.FFPROBE_PATH?.trim() || DEFAULT_FFPROBE_PATH,
+    ffmpegConcurrency,
+    processingStaleMinutes,
   };
 }
 

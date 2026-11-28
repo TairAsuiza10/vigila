@@ -11,7 +11,7 @@ import {
   listRecordings,
   updateRecordingById,
 } from '../repositories/recordings.repository.js';
-import { processRecording } from '../services/recordings.processor.js';
+import { enqueueRecording } from '../services/recording-queue.js';
 import { recordAudit } from '../services/audit.service.js';
 import {
   ensureStorageDirs,
@@ -276,10 +276,10 @@ export async function createRecordingHandler(req, res) {
 
     const recording = await findRecordingById(pool, recordingId);
 
-    // El procesamiento no bloquea la respuesta; la vista consulta el estado.
-    void processRecording({ pool, storage, tools, id: recordingId }).catch((error) => {
+    // La cola limita los FFmpeg simultáneos; la vista consulta el estado.
+    void enqueueRecording({ pool, storage, tools, id: recordingId }).catch((error) => {
       console.error(
-        `[VIGILA] No se pudo iniciar el procesamiento de ${recordingId}:`,
+        `[VIGILA] No se pudo encolar el procesamiento de ${recordingId}:`,
         error?.message ?? 'sin detalle',
       );
     });

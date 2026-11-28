@@ -113,7 +113,7 @@ export default function Sidebar({
           )}
         </button>
 
-        <p className="sidebar__meta">VIGILA · v0.1.0</p>
+        <p className="sidebar__meta">VIGILA · v1.0.0</p>
       </div>
     </aside>
   );

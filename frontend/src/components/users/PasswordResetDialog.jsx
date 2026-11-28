@@ -92,10 +92,12 @@ export default function PasswordResetDialog({ user, onClose, onSubmit }) {
             }}
             disabled={submitting}
             autoComplete="new-password"
+            maxLength={USER_LIMITS.passwordMax}
             required
           />
           <p className="field__hint">
-            Mínimo {USER_LIMITS.passwordMin} caracteres, con al menos una letra y un número.
+            Mínimo {USER_LIMITS.passwordMin} caracteres y máximo {USER_LIMITS.passwordMaxBytes}{' '}
+            bytes, con al menos una letra y un número.
           </p>
           {errors.password ? <p className="field__error">{errors.password}</p> : null}
         </div>

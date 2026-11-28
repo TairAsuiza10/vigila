@@ -51,6 +51,8 @@ test('la contraseña exige longitud, letras y números', () => {
   assert.match(validatePasswordStrength('sololetraslargas'), /letra y un número/);
   assert.match(validatePasswordStrength('1234567890123'), /letra y un número/);
   assert.equal(validatePasswordStrength('ClaveSegura123'), null);
+  assert.match(validatePasswordStrength(`Clave1${'á'.repeat(34)}`), /72 bytes/);
+  assert.equal(validatePasswordStrength(`Clave1${'a'.repeat(66)}`), null);
 });
 
 test('valida la edición parcial y exige al menos un campo', () => {
