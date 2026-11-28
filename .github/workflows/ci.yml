@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [develop, main, 'feature/**']
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Pruebas y compilación
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: vigila_app
+          POSTGRES_PASSWORD: vigila_test_password
+          POSTGRES_DB: vigila_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vigila_app -d vigila_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      CI: 'true'
+      TEST_DATABASE_URL: postgresql://vigila_app:vigila_test_password@127.0.0.1:5432/vigila_test
+      BCRYPT_ROUNDS: '10'
+      NODE_ENV: test
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Instalar FFmpeg y FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Instalar dependencias del backend
+        working-directory: backend
+        run: npm ci
+
+      - name: Instalar dependencias del frontend
+        working-directory: frontend
+        run: npm ci
+
+      - name: Pruebas del backend (PostgreSQL + FFmpeg)
+        working-directory: backend
+        run: npm test
+
+      - name: Pruebas del frontend
+        working-directory: frontend
+        run: npm test
+
+      - name: Compilar frontend
+        working-directory: frontend
+        run: npm run build
