@@ -13,6 +13,7 @@ import {
 import {
   describeUserStatus,
   userRoleLabel,
+  utf8ByteLength,
   validatePasswordStrength,
   validateUserForm,
 } from '../src/utils/users.js';
@@ -76,6 +77,8 @@ test('la contraseña y los roles de usuario se describen correctamente', () => {
   assert.match(validatePasswordStrength('sololetras'), /al menos/);
   assert.match(validatePasswordStrength('sololetraslargas'), /letra y un número/);
   assert.equal(validatePasswordStrength('ClaveSegura123'), null);
+  assert.equal(utf8ByteLength('á'), 2);
+  assert.match(validatePasswordStrength(`Clave1${'á'.repeat(34)}`), /72 bytes/);
   assert.equal(userRoleLabel('admin'), 'Administrador');
   assert.equal(describeUserStatus(true).tone, 'success');
   assert.equal(describeUserStatus(false).label, 'Desactivada');

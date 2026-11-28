@@ -47,6 +47,46 @@ export async function ensureStorageDirs(storage) {
 }
 
 /**
+ * Elimina subidas temporales antiguas dejadas por un cierre inesperado.
+ * Solo toca archivos con prefijo "upload-" dentro de storage/tmp.
+ *
+ * @param {StorageConfig} storage
+ * @param {{ olderThanMs?: number, now?: number }} [options]
+ * @returns {Promise<{ removed: number, kept: number }>}
+ */
+export async function cleanupTempUploads(storage, { olderThanMs = 60 * 60 * 1000, now = Date.now() } = {}) {
+  await fs.mkdir(storage.tempDir, { recursive: true });
+  const entries = await fs.readdir(storage.tempDir, { withFileTypes: true });
+  let removed = 0;
+  let kept = 0;
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.startsWith('upload-')) {
+      continue;
+    }
+
+    const filePath = path.join(storage.tempDir, entry.name);
+
+    try {
+      const stats = await fs.stat(filePath);
+
+      if (now - stats.mtimeMs >= olderThanMs) {
+        await fs.unlink(filePath);
+        removed += 1;
+      } else {
+        kept += 1;
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+
+  return { removed, kept };
+}
+
+/**
  * Resuelve una ruta relativa dentro de un directorio base e impide cualquier
  * salida del mismo (path traversal). Rechaza rutas absolutas y segmentos "..".
  *

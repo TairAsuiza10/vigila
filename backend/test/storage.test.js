@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseRangeHeader } from '../src/controllers/recordings.controller.js';
-import { resolveWithin } from '../src/storage/storage.js';
+import {
+  cleanupTempUploads,
+  createStorage,
+  ensureStorageDirs,
+  resolveWithin,
+} from '../src/storage/storage.js';
 
 test('resolveWithin acepta rutas internas y devuelve una ruta absoluta', () => {
   const base = path.resolve('storage');
@@ -35,4 +42,31 @@ test('parseRangeHeader interpreta rangos abiertos, cerrados y sufijos', () => {
   assert.deepEqual(parseRangeHeader('bytes=-', 1000), null);
   assert.deepEqual(parseRangeHeader(undefined, 1000), null);
   assert.deepEqual(parseRangeHeader('bytes=0-0', 0), null);
+});
+
+test('cleanupTempUploads elimina solo subidas antiguas de storage/tmp', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vigila-temp-cleanup-'));
+  const storage = createStorage({ storageRoot: root, maxUploadBytes: 1024 });
+  const now = Date.now();
+
+  try {
+    await ensureStorageDirs(storage);
+    const oldFile = path.join(storage.tempDir, 'upload-old.bin');
+    const newFile = path.join(storage.tempDir, 'upload-new.bin');
+    const otherFile = path.join(storage.tempDir, 'nota.txt');
+
+    await fs.writeFile(oldFile, 'antiguo');
+    await fs.writeFile(newFile, 'nuevo');
+    await fs.writeFile(otherFile, 'otro');
+    await fs.utimes(oldFile, new Date(now - 3 * 3600 * 1000), new Date(now - 3 * 3600 * 1000));
+
+    const result = await cleanupTempUploads(storage, { olderThanMs: 3600 * 1000, now });
+
+    assert.deepEqual(result, { removed: 1, kept: 1 });
+    await assert.rejects(fs.stat(oldFile), /ENOENT/);
+    await fs.stat(newFile);
+    await fs.stat(otherFile);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });

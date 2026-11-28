@@ -33,6 +33,10 @@ const skip = canRun
   ? false
   : 'Define TEST_DATABASE_URL (base de datos aislada) para ejecutar las pruebas de integración.';
 
+if (process.env.CI === 'true' && !canRun) {
+  throw new Error('En CI, TEST_DATABASE_URL debe apuntar exclusivamente a la base vigila_test.');
+}
+
 let pool;
 
 before(async () => {

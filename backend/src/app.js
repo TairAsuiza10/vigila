@@ -92,7 +92,7 @@ function resolveErrorResponse(error) {
  * @returns {import('express').Express}
  */
 export function createApp({
-  version = '0.1.0',
+  version = '1.0.0',
   environment = 'development',
   pool,
   databaseConfigured,

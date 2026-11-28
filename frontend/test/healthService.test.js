@@ -33,7 +33,7 @@ test('devuelve los datos y la latencia cuando el backend responde 200', async ()
     Response.json({
       status: 'ok',
       service: 'vigila-backend',
-      version: '0.1.0',
+      version: '1.0.0',
       environment: 'development',
       uptimeSeconds: 1.2,
       timestamp: new Date().toISOString(),

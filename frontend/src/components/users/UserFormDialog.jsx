@@ -157,11 +157,13 @@ export default function UserFormDialog({ user, onClose, onSubmit }) {
               onChange={(event) => handleChange(event.target)}
               disabled={submitting}
               required
+              maxLength={USER_LIMITS.passwordMax}
               autoComplete="new-password"
               aria-invalid={errors.password ? 'true' : undefined}
             />
             <p className="field__hint">
-              Mínimo {USER_LIMITS.passwordMin} caracteres, con al menos una letra y un número.
+              Mínimo {USER_LIMITS.passwordMin} caracteres y máximo {USER_LIMITS.passwordMaxBytes}{' '}
+              bytes, con al menos una letra y un número.
             </p>
             {errors.password ? <p className="field__error">{errors.password}</p> : null}
           </div>

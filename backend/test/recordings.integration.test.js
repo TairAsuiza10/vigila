@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -10,7 +11,8 @@ import { loadEnvFile } from '../src/config/env.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createPool } from '../src/db/pool.js';
 import { checkTool, runCommand } from '../src/media/media-tools.js';
-import { createStorage } from '../src/storage/storage.js';
+import { createStorage, ensureStorageDirs } from '../src/storage/storage.js';
+import { recoverStaleRecordings } from '../src/services/recording-queue.js';
 import { ApiClient, seedUser } from '../test-support/auth-client.js';
 
 loadEnvFile();
@@ -50,6 +52,14 @@ const skip = !canRun
   : !canRunMedia
     ? 'FFmpeg y FFprobe deben estar disponibles para las pruebas de grabaciones.'
     : false;
+
+if (process.env.CI === 'true' && !canRun) {
+  throw new Error('En CI, TEST_DATABASE_URL debe apuntar exclusivamente a la base vigila_test.');
+}
+
+if (process.env.CI === 'true' && !canRunMedia) {
+  throw new Error('En CI, FFmpeg y FFprobe deben estar instalados para las pruebas de grabaciones.');
+}
 
 let pool;
 let server;
@@ -526,4 +536,60 @@ test('GET /api/recordings/:id diferencia identificador inválido y grabación in
   const missing = await request('/api/recordings/3f2504e0-4f89-41d3-9a0c-0305e82c3301');
   assert.equal(missing.status, 404);
   assert.equal((await missing.json()).code, 'RECORDING_NOT_FOUND');
+});
+
+/**
+ * @param {string} cameraId
+ * @param {number} ageMinutes
+ * @returns {Promise<string>}
+ */
+async function insertProcessingRecording(cameraId, ageMinutes) {
+  await ensureStorageDirs(storage);
+  const name = `recuperacion-${crypto.randomUUID()}.mp4`;
+  await fs.writeFile(path.join(storage.recordingsDir, name), sampleVideo);
+
+  const { rows } = await pool.query(
+    `INSERT INTO recordings
+       (camera_id, title, original_name, storage_path, format, mime_type,
+        size_bytes, status, recorded_at, updated_at)
+     VALUES ($1, 'Recuperación', 'recuperacion.mp4', $2, 'mp4', 'video/mp4',
+             $3, 'processing', now(), now() - make_interval(mins => $4))
+     RETURNING id`,
+    [cameraId, `recordings/${name}`, sampleVideo.length, ageMinutes],
+  );
+
+  return rows[0].id;
+}
+
+test('recupera una grabación interrumpida que quedó en processing', { skip }, async () => {
+  const camera = await createCamera();
+  const id = await insertProcessingRecording(camera.id, 60);
+
+  const recovered = await recoverStaleRecordings({
+    pool,
+    storage,
+    tools: { ffmpegPath: FFMPEG_PATH, ffprobePath: FFPROBE_PATH },
+    olderThanMinutes: 1,
+  });
+
+  assert.ok(recovered >= 1);
+  const ready = await waitForProcessing(id);
+  assert.equal(ready.status, 'ready');
+  assert.equal(ready.thumbnailUrl, `/api/recordings/${id}/thumbnail`);
+});
+
+test('la recuperación no interfiere con un procesamiento reciente', { skip }, async () => {
+  const camera = await createCamera();
+  const id = await insertProcessingRecording(camera.id, 0);
+
+  const recovered = await recoverStaleRecordings({
+    pool,
+    storage,
+    tools: { ffmpegPath: FFMPEG_PATH, ffprobePath: FFPROBE_PATH },
+    olderThanMinutes: 1,
+  });
+
+  assert.equal(recovered, 0);
+  const { rows } = await pool.query('SELECT status FROM recordings WHERE id = $1', [id]);
+  assert.equal(rows[0].status, 'processing');
 });

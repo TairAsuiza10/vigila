@@ -99,7 +99,7 @@ async function main() {
     rl.close();
   }
 
-  const password = await readHidden('Contraseña (mínimo 12 caracteres, letras y números): ');
+  const password = await readHidden('Contraseña (mínimo 12 caracteres, máximo 72 bytes, letras y números): ');
   const confirmation = await readHidden('Repite la contraseña: ');
 
   if (password !== confirmation) {

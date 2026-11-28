@@ -11,7 +11,8 @@ export const USER_LIMITS = {
   nameMax: 120,
   emailMax: 254,
   passwordMin: 12,
-  passwordMax: 128,
+  passwordMax: 72,
+  passwordMaxBytes: 72,
   listPageSize: 25,
 };
 
@@ -40,8 +41,11 @@ export function validatePasswordStrength(password) {
     return `La contraseña debe tener al menos ${USER_LIMITS.passwordMin} caracteres.`;
   }
 
-  if (password.length > USER_LIMITS.passwordMax) {
-    return `La contraseña no puede superar los ${USER_LIMITS.passwordMax} caracteres.`;
+  if (
+    password.length > USER_LIMITS.passwordMax ||
+    utf8ByteLength(password) > USER_LIMITS.passwordMaxBytes
+  ) {
+    return `La contraseña no puede superar los ${USER_LIMITS.passwordMaxBytes} bytes (límite de bcrypt).`;
   }
 
   if (!/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(password) || !/\d/.test(password)) {
@@ -49,6 +53,16 @@ export function validatePasswordStrength(password) {
   }
 
   return null;
+}
+
+/**
+ * Longitud en bytes UTF-8, equivalente a la que usa bcrypt.
+ *
+ * @param {string} value
+ * @returns {number}
+ */
+export function utf8ByteLength(value) {
+  return new TextEncoder().encode(value).length;
 }
 
 /**
