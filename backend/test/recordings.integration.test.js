@@ -11,6 +11,7 @@ import { runMigrations } from '../src/db/migrate.js';
 import { createPool } from '../src/db/pool.js';
 import { checkTool, runCommand } from '../src/media/media-tools.js';
 import { createStorage } from '../src/storage/storage.js';
+import { ApiClient, seedUser } from '../test-support/auth-client.js';
 
 loadEnvFile();
 
@@ -57,6 +58,7 @@ let tempRoot;
 let storage;
 let sampleVideo;
 let sampleMatroska;
+let client;
 
 before(async () => {
   if (!canRunMedia) {
@@ -125,11 +127,22 @@ before(async () => {
 
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  await seedUser(pool, {
+    email: 'admin-recordings@vigila.test',
+    name: 'Admin grabaciones',
+    password: 'ClaveSegura123',
+    role: 'admin',
+  });
+
+  client = new ApiClient(baseUrl);
+  const login = await client.login('admin-recordings@vigila.test', 'ClaveSegura123');
+  assert.equal(login.status, 200);
 });
 
 beforeEach(async () => {
   if (pool) {
-    await pool.query('TRUNCATE TABLE recordings, cameras');
+    await pool.query('TRUNCATE TABLE events, recordings, cameras');
   }
 });
 
@@ -154,10 +167,9 @@ after(async () => {
  * @param {RequestInit} [options]
  */
 async function request(route, options) {
-  return fetch(`${baseUrl}${route}`, {
+  return client.request(route, {
     ...options,
     headers: {
-      Accept: 'application/json',
       ...(options?.body && typeof options.body === 'string'
         ? { 'Content-Type': 'application/json' }
         : {}),
@@ -363,6 +375,22 @@ test('GET /api/recordings/:id/video sirve el archivo y respeta HTTP Range', { sk
   });
   assert.equal(invalid.status, 416);
   assert.match(invalid.headers.get('content-range') ?? '', /^bytes \*\/\d+$/);
+});
+
+test('GET /api/recordings/:id/video y la miniatura exigen autenticación', { skip }, async () => {
+  const { recording } = await createReadyRecording();
+
+  const video = await fetch(`${baseUrl}${recording.videoUrl}`);
+  assert.equal(video.status, 401);
+
+  const thumbnail = await fetch(`${baseUrl}${recording.thumbnailUrl}`);
+  assert.equal(thumbnail.status, 401);
+
+  const authenticated = await request(recording.videoUrl, {
+    headers: { Range: 'bytes=0-9' },
+  });
+  assert.equal(authenticated.status, 206);
+  await authenticated.arrayBuffer();
 });
 
 test('GET /api/recordings/:id/thumbnail sirve la miniatura generada', { skip }, async () => {

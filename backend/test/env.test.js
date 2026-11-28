@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePort } from '../src/config/env.js';
+import { getAuthConfig, parsePort } from '../src/config/env.js';
 
 test('parsePort usa 3000 cuando PORT no está definido', () => {
   assert.equal(parsePort(undefined), 3000);
@@ -24,4 +24,21 @@ test('parsePort rechaza valores no numéricos', () => {
 test('parsePort rechaza puertos fuera del rango 1-65535', () => {
   assert.throws(() => parsePort('0'), /rango 1-65535/);
   assert.throws(() => parsePort('65536'), /rango 1-65535/);
+});
+
+test('getAuthConfig aplica valores seguros por defecto', () => {
+  const config = getAuthConfig({});
+
+  assert.equal(config.sessionTtlSeconds, 8 * 3600);
+  assert.equal(config.bcryptRounds, 12);
+  assert.equal(config.secure, false);
+  assert.equal(getAuthConfig({ COOKIE_SECURE: 'true' }).secure, true);
+  assert.equal(getAuthConfig({ NODE_ENV: 'production' }).secure, true);
+});
+
+test('getAuthConfig valida duración de sesión y coste bcrypt', () => {
+  assert.throws(() => getAuthConfig({ SESSION_TTL_HOURS: '0' }), /SESSION_TTL_HOURS/);
+  assert.throws(() => getAuthConfig({ SESSION_TTL_HOURS: '169' }), /SESSION_TTL_HOURS/);
+  assert.throws(() => getAuthConfig({ BCRYPT_ROUNDS: '9' }), /BCRYPT_ROUNDS/);
+  assert.throws(() => getAuthConfig({ BCRYPT_ROUNDS: '15' }), /BCRYPT_ROUNDS/);
 });

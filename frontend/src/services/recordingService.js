@@ -1,3 +1,10 @@
+import {
+  CSRF_HEADER,
+  apiFetch,
+  ensureCsrfToken,
+  notifyAuthExpired,
+} from './apiClient.js';
+
 const RECORDINGS_ENDPOINT = '/api/recordings';
 const REQUEST_TIMEOUT_MS = 10_000;
 const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
@@ -69,15 +76,14 @@ async function request(route, { method = 'GET', body = null, signal } = {}) {
   let response;
 
   try {
-    response = await fetch(route, {
+    response = await apiFetch(route, {
       method,
       headers: {
-        Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      cache: 'no-store',
       signal: requestSignal,
+      timeoutMs: REQUEST_TIMEOUT_MS,
     });
   } catch (error) {
     if (error.name === 'TimeoutError') {
@@ -293,7 +299,9 @@ export function buildRecordingUploadFormData({ file, fileName, cameraId, title, 
  * }} options
  * @returns {Promise<object>}
  */
-export function uploadRecording({ file, cameraId, title, recordedAt, onProgress, signal }) {
+export async function uploadRecording({ file, cameraId, title, recordedAt, onProgress, signal }) {
+  const csrfToken = await ensureCsrfToken();
+
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const form = buildRecordingUploadFormData({
@@ -314,7 +322,12 @@ export function uploadRecording({ file, cameraId, title, recordedAt, onProgress,
 
     xhr.open('POST', RECORDINGS_ENDPOINT);
     xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.withCredentials = true;
     xhr.setRequestHeader('Accept', 'application/json');
+
+    if (csrfToken) {
+      xhr.setRequestHeader(CSRF_HEADER, csrfToken);
+    }
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && typeof onProgress === 'function') {
@@ -336,6 +349,10 @@ export function uploadRecording({ file, cameraId, title, recordedAt, onProgress,
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(payload?.data ?? null);
         return;
+      }
+
+      if (xhr.status === 401) {
+        notifyAuthExpired(payload?.code ?? null, payload?.message ?? null);
       }
 
       reject(toRequestError(payload, xhr.status));

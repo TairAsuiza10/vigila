@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import { Router } from 'express';
 import multer from 'multer';
 import { AppError } from '../errors/app-error.js';
+import { WRITE_ROLES, requireAuth, requireRole } from '../middleware/auth.js';
 import {
   createRecordingHandler,
   deleteRecordingHandler,
@@ -111,11 +112,13 @@ export function createRecordingsRouter({
     });
   }
 
+  router.use(requireAuth);
+
   router.get('/', listRecordingsHandler);
-  router.post('/', uploadSingleVideo, createRecordingHandler);
+  router.post('/', requireRole(...WRITE_ROLES), uploadSingleVideo, createRecordingHandler);
   router.get('/:id', getRecordingHandler);
-  router.patch('/:id', updateRecordingHandler);
-  router.delete('/:id', deleteRecordingHandler);
+  router.patch('/:id', requireRole(...WRITE_ROLES), updateRecordingHandler);
+  router.delete('/:id', requireRole(...WRITE_ROLES), deleteRecordingHandler);
   router.get('/:id/video', streamRecordingVideoHandler);
   router.get('/:id/thumbnail', getRecordingThumbnailHandler);
 

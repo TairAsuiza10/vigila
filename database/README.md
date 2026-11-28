@@ -54,10 +54,12 @@ Migraciones disponibles:
 | --------------------------- | ---------------------------------------------- |
 | `001_create_cameras.sql`    | Tabla `cameras` e indices de busqueda          |
 | `002_create_recordings.sql` | Tabla `recordings`, restricciones e indices    |
+| `003_create_auth.sql`       | Roles, usuarios, sesiones y auditoria          |
+| `004_create_events.sql`     | Eventos manuales e indices de consulta         |
 
-`002_create_recordings.sql` usa `CREATE TABLE IF NOT EXISTS`,
-`CREATE UNIQUE INDEX IF NOT EXISTS` y `CREATE INDEX IF NOT EXISTS`, por lo que puede
-volver a ejecutarse sin errores ni perdida de datos. No modifica `001`.
+`003_create_auth.sql` y `004_create_events.sql` usan `CREATE ... IF NOT EXISTS`,
+insertan los roles con `ON CONFLICT DO NOTHING` y pueden volver a ejecutarse sin
+errores ni perdida de datos. No modifican `001` ni `002`.
 
 ## Esquema implementado
 
@@ -110,26 +112,101 @@ secundarios por `camera_id` + `recorded_at DESC`, `recorded_at DESC`, `status` y
 Las rutas de almacenamiento nunca se construyen con el nombre enviado por el usuario:
 el backend genera un UUID interno y guarda el nombre original solo como metadato.
 
+### `roles`
+
+Catalogo de roles. La migracion inserta `admin` (Administrador), `operator`
+(Operador) y `observer` (Observador). `users.role` referencia `roles.name` con
+`ON DELETE RESTRICT`.
+
+### `users`
+
+| Columna         | Tipo           | Restricciones                                  |
+| --------------- | -------------- | ---------------------------------------------- |
+| `id`            | `uuid`         | PK, `gen_random_uuid()`                        |
+| `email`         | `varchar(254)` | NOT NULL, unico sin distinguir mayusculas      |
+| `name`          | `varchar(120)` | NOT NULL, no vacio                             |
+| `password_hash` | `text`         | NOT NULL, hash bcrypt (nunca se expone)        |
+| `role`          | `varchar(32)`  | NOT NULL, FK a `roles(name)`                   |
+| `active`        | `boolean`      | NOT NULL, por defecto `true`                   |
+| `last_login_at` | `timestamptz`  | opcional                                       |
+| `created_at`    | `timestamptz`  | NOT NULL, `now()`                              |
+| `updated_at`    | `timestamptz`  | NOT NULL, actualizado por la API               |
+
+Indices: unico sobre `lower(btrim(email))`, y secundarios por `(role, active)` y
+`created_at DESC`.
+
+### `sessions`
+
+Sesiones persistentes. Solo se guarda el SHA-256 del token de sesion y del token CSRF.
+
+| Columna        | Tipo           | Restricciones                                  |
+| -------------- | -------------- | ---------------------------------------------- |
+| `id`           | `uuid`         | PK, `gen_random_uuid()`                        |
+| `user_id`      | `uuid`         | NOT NULL, FK a `users(id)` con `ON DELETE CASCADE` |
+| `token_hash`   | `char(64)`     | NOT NULL, unico, hexadecimal                   |
+| `csrf_hash`    | `char(64)`     | NOT NULL, hexadecimal                          |
+| `expires_at`   | `timestamptz`  | NOT NULL                                       |
+| `revoked_at`   | `timestamptz`  | opcional                                       |
+| `user_agent`   | `varchar(255)` | opcional                                       |
+| `created_at`   | `timestamptz`  | NOT NULL, `now()`                              |
+| `last_seen_at` | `timestamptz`  | NOT NULL, `now()`                              |
+
+Indices por `user_id` y `expires_at`.
+
+### `audit_log`
+
+Registro de acciones relevantes. `user_id` referencia `users(id)` con
+`ON DELETE SET NULL` y se guarda una instantanea del correo y rol. Incluye accion,
+tipo de recurso, id de recurso, detalle y fecha. No almacena contrasenas ni tokens.
+
+### `events`
+
+Incidencias registradas manualmente. No hay deteccion automatica.
+
+| Columna        | Tipo           | Restricciones                                  |
+| -------------- | -------------- | ---------------------------------------------- |
+| `id`           | `uuid`         | PK, `gen_random_uuid()`                        |
+| `camera_id`    | `uuid`         | NOT NULL, FK a `cameras(id)` con `ON DELETE RESTRICT` |
+| `recording_id` | `uuid`         | opcional, FK a `recordings(id)` con `ON DELETE SET NULL` |
+| `title`        | `varchar(180)` | NOT NULL, no vacio                             |
+| `description`  | `text`         | opcional, maximo 2000 caracteres               |
+| `event_type`   | `varchar(32)`  | `intrusion`, `motion`, `technical`, `maintenance`, `other` |
+| `severity`     | `varchar(16)`  | `low`, `medium`, `high`, `critical`            |
+| `status`       | `varchar(16)`  | `pending`, `in_review`, `resolved`             |
+| `occurred_at`  | `timestamptz`  | NOT NULL                                       |
+| `created_by`   | `uuid`         | opcional, FK a `users(id)` con `ON DELETE SET NULL` |
+| `updated_by`   | `uuid`         | opcional, FK a `users(id)` con `ON DELETE SET NULL` |
+| `created_at`   | `timestamptz`  | NOT NULL, `now()`                              |
+| `updated_at`   | `timestamptz`  | NOT NULL, actualizado por la API               |
+
+Indices por `occurred_at DESC`, `(camera_id, occurred_at DESC)`, `recording_id`,
+`status`, `severity` y `created_at DESC`.
+
 ## Modelo relacional previsto
 
-Las etapas siguientes agregaran las demas tablas. El diseno considera:
+El modelo implementado cubre autenticación, auditoría, cámaras, grabaciones y eventos.
+El diseño considera:
 
-- `roles`: catalogo de roles (por ejemplo administrador, operador, consulta).
-- `users`: cuentas con correo unico, hash de contrasena, estado y timestamps.
-- `user_roles`: relacion muchos a muchos entre usuarios y roles.
+- `roles`: implementada; catalogo administrador, operador y observador.
+- `users`: implementada; cuentas con correo unico, hash bcrypt, rol y estado.
+- `sessions`: implementada; sesiones persistentes con expiracion y revocacion.
+- `audit_log`: implementada; acciones relevantes sin credenciales.
 - `cameras`: inventario actual; en el futuro admitira referencia al canal asignado.
 - `recordings`: implementada; archivos de video asociados a una camara, con ruta
   relativa, duracion, tamano, formato, resolucion, fecha y estado del procesamiento.
-- `events`: incidencias asociadas a una camara (y opcionalmente a una grabacion),
-  con tipo, severidad, descripcion y fecha de ocurrencia.
+- `events`: implementada; incidencias manuales asociadas a una camara y opcionalmente
+  a una grabacion.
 
 Relaciones previstas:
 
 ```
-roles 1---N user_roles N---1 users
+roles 1---N users
+users 1---N sessions
+users 1---N audit_log
 cameras 1---N recordings
 cameras 1---N events
 recordings 1---N events (opcional)
+users 1---N events (created_by/updated_by, opcional)
 ```
 
 Reglas de diseno:
@@ -142,5 +219,6 @@ Reglas de diseno:
 - Timestamps en `timestamptz`, con `updated_at` mantenido por la aplicacion o por
   trigger en las tablas que lo requieran.
 
-Autenticacion y eventos aun no estan implementados. Las grabaciones se limitan a
-archivos locales importados manualmente; no hay camaras fisicas ni streaming.
+Autenticacion, usuarios, sesiones, auditoria y eventos estan implementados. No hay
+camaras fisicas, RTSP ni streaming en directo; las grabaciones son archivos locales y
+los eventos se registran manualmente.

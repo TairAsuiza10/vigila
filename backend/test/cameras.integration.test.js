@@ -10,6 +10,7 @@ import { loadEnvFile } from '../src/config/env.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { createPool } from '../src/db/pool.js';
 import { createStorage } from '../src/storage/storage.js';
+import { ApiClient, seedUser } from '../test-support/auth-client.js';
 
 loadEnvFile();
 
@@ -45,6 +46,7 @@ let pool;
 let server;
 let baseUrl;
 let tempRoot;
+let client;
 
 before(async () => {
   if (!canRun) {
@@ -61,11 +63,22 @@ before(async () => {
   server = createApp({ pool, storage }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  await seedUser(pool, {
+    email: 'admin-cameras@vigila.test',
+    name: 'Admin cámaras',
+    password: 'ClaveSegura123',
+    role: 'admin',
+  });
+
+  client = new ApiClient(baseUrl);
+  const login = await client.login('admin-cameras@vigila.test', 'ClaveSegura123');
+  assert.equal(login.status, 200);
 });
 
 beforeEach(async () => {
   if (pool) {
-    await pool.query('TRUNCATE TABLE recordings, cameras');
+    await pool.query('TRUNCATE TABLE events, recordings, cameras');
   }
 });
 
@@ -90,15 +103,20 @@ after(async () => {
  * @param {RequestInit} [options]
  */
 async function request(route, options) {
-  return fetch(`${baseUrl}${route}`, {
+  return client.request(route, {
     ...options,
     headers: {
-      Accept: 'application/json',
       ...(options?.body ? { 'Content-Type': 'application/json' } : {}),
       ...options?.headers,
     },
   });
 }
+
+test('GET /api/cameras exige una sesión autenticada', { skip }, async () => {
+  const response = await fetch(`${baseUrl}/api/cameras`);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).code, 'UNAUTHENTICATED');
+});
 
 const SAMPLE = {
   name: 'Entrada principal',

@@ -4,6 +4,7 @@ import CameraFormDialog from '../components/cameras/CameraFormDialog.jsx';
 import CameraTable from '../components/cameras/CameraTable.jsx';
 import ConfirmDialog from '../components/cameras/ConfirmDialog.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useCameras } from '../hooks/useCameras.js';
 import {
   createCamera,
@@ -19,6 +20,7 @@ const NOTICE_TIMEOUT_MS = 4500;
  * Los estados administrativos no representan conectividad ni transmisión real.
  */
 export default function CamerasPage() {
+  const { canWrite } = useAuth();
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -85,14 +87,16 @@ export default function CamerasPage() {
         title="Gestión de cámaras"
         description="Registro administrativo de las cámaras simuladas. El estado habilitado o deshabilitado no implica una transmisión activa."
         actions={
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => setDialog({ mode: 'create' })}
-          >
-            <Plus size={15} aria-hidden="true" />
-            Nueva cámara
-          </button>
+          canWrite ? (
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => setDialog({ mode: 'create' })}
+            >
+              <Plus size={15} aria-hidden="true" />
+              Nueva cámara
+            </button>
+          ) : null
         }
       />
 
@@ -195,7 +199,7 @@ export default function CamerasPage() {
                 <button type="button" className="button" onClick={clearFilters}>
                   Limpiar filtros
                 </button>
-              ) : (
+              ) : canWrite ? (
                 <button
                   type="button"
                   className="button button--primary"
@@ -204,15 +208,15 @@ export default function CamerasPage() {
                   <Plus size={15} aria-hidden="true" />
                   Registrar primera cámara
                 </button>
-              )}
+              ) : null}
             </div>
           ) : null}
 
           {cameras.length > 0 ? (
             <CameraTable
               cameras={cameras}
-              onEdit={(camera) => setDialog({ mode: 'edit', camera })}
-              onDelete={(camera) => setDeleteTarget(camera)}
+              onEdit={canWrite ? (camera) => setDialog({ mode: 'edit', camera }) : undefined}
+              onDelete={canWrite ? (camera) => setDeleteTarget(camera) : undefined}
             />
           ) : null}
         </div>

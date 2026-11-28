@@ -1,3 +1,5 @@
+import { apiFetch } from './apiClient.js';
+
 const CAMERAS_ENDPOINT = '/api/cameras';
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -52,15 +54,14 @@ async function request(route, { method = 'GET', body = null, signal } = {}) {
   let response;
 
   try {
-    response = await fetch(route, {
+    response = await apiFetch(route, {
       method,
       headers: {
-        Accept: 'application/json',
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      cache: 'no-store',
       signal: requestSignal,
+      timeoutMs: REQUEST_TIMEOUT_MS,
     });
   } catch (error) {
     if (error.name === 'TimeoutError') {

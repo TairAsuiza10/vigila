@@ -4,20 +4,23 @@ import SystemStatusPanel from '../components/system/SystemStatusPanel.jsx';
 import DatabaseStatusPanel from '../components/system/DatabaseStatusPanel.jsx';
 import StatusBadge from '../components/ui/StatusBadge.jsx';
 import { useBackendStatus } from '../context/BackendStatusContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useMediaHealth } from '../hooks/useMediaHealth.js';
 import { formatFileSize } from '../utils/recordings.js';
+import { roleLabel } from '../utils/roles.js';
 
 /**
  * Construye la lista de integraciones con estado real de backend, PostgreSQL,
- * FFmpeg/FFprobe y almacenamiento local.
+ * FFmpeg/FFprobe, almacenamiento, autenticación y auditoría.
  *
  * @param {{
  *   status: 'loading' | 'online' | 'offline',
  *   serverVersion: string | null,
  * }} database
  * @param {{ status: 'loading' | 'ready' | 'error', data: object | null, error: string | null }} mediaHealth
+ * @param {object | null} authUser
  */
-function buildIntegrations(database, mediaHealth) {
+function buildIntegrations(database, mediaHealth, authUser) {
   const databaseState = {
     loading: { state: 'Comprobando', tone: 'warning' },
     online: { state: 'Conectado', tone: 'success' },
@@ -110,18 +113,35 @@ function buildIntegrations(database, mediaHealth) {
     storageItem,
     {
       id: 'auth',
-      name: 'Autenticación',
-      detail: 'Sin sesiones ni permisos',
-      state: 'No implementada',
-      tone: 'neutral',
+      name: 'Autenticación y sesiones',
+      detail: authUser
+        ? `${authUser.name} · ${authUser.email} · rol ${roleLabel(authUser.role)} · cookie HttpOnly`
+        : 'Sin sesión activa',
+      state: authUser ? 'Activa' : 'Sin sesión',
+      tone: authUser ? 'success' : 'warning',
+    },
+    {
+      id: 'audit',
+      name: 'Auditoría',
+      detail: 'Acciones relevantes registradas en PostgreSQL sin contraseñas ni tokens',
+      state: 'Activa',
+      tone: 'success',
+    },
+    {
+      id: 'csrf',
+      name: 'Protección CSRF',
+      detail: 'Token de doble envío para operaciones que modifican datos',
+      state: 'Activa',
+      tone: 'success',
     },
   ];
 }
 
 export default function SettingsPage() {
   const { database } = useBackendStatus();
+  const { user } = useAuth();
   const mediaHealth = useMediaHealth();
-  const integrations = buildIntegrations(database, mediaHealth);
+  const integrations = buildIntegrations(database, mediaHealth, user);
 
   return (
     <div className="page">
@@ -180,6 +200,34 @@ export default function SettingsPage() {
 
       <DatabaseStatusPanel />
 
+      <section className="panel" aria-labelledby="permissions-title">
+        <header className="panel__header">
+          <h2 id="permissions-title" className="panel__title">
+            Permisos por rol
+          </h2>
+        </header>
+
+        <div className="panel__body">
+          <ul className="feature-list">
+            <li>
+              <strong>Administrador:</strong> acceso completo, gestión de usuarios y auditoría.
+            </li>
+            <li>
+              <strong>Operador:</strong> gestión de cámaras, grabaciones y eventos; sin
+              administración de usuarios.
+            </li>
+            <li>
+              <strong>Observador:</strong> solo lectura del dashboard, monitor, cámaras,
+              grabaciones y eventos.
+            </li>
+          </ul>
+          <p className="inline-note">
+            Los permisos se comprueban en el backend en cada solicitud; ocultar un elemento en
+            la interfaz no sustituye esa validación.
+          </p>
+        </div>
+      </section>
+
       <section className="panel" aria-labelledby="environment-title">
         <header className="panel__header">
           <h2 id="environment-title" className="panel__title">
@@ -212,6 +260,11 @@ export default function SettingsPage() {
             <li>
               <code>FFMPEG_PATH</code> y <code>FFPROBE_PATH</code>: rutas o ejecutables de
               procesamiento multimedia.
+            </li>
+            <li>
+              <code>SESSION_TTL_HOURS</code>, <code>BCRYPT_ROUNDS</code> y{' '}
+              <code>COOKIE_SECURE</code>: duración de sesión, coste del hash y cookies Secure
+              para HTTPS futuro.
             </li>
             <li>
               <code>TEST_DATABASE_URL</code>: base aislada para las pruebas de integración.

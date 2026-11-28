@@ -2,9 +2,14 @@ import express from 'express';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createCamerasRouter } from './routes/cameras.routes.js';
 import { createRecordingsRouter } from './routes/recordings.routes.js';
+import { createAuthRouter } from './routes/auth.routes.js';
+import { createUsersRouter } from './routes/users.routes.js';
+import { createEventsRouter } from './routes/events.routes.js';
+import { createAuditRouter } from './routes/audit.routes.js';
 import { getPool } from './db/pool.js';
-import { getMediaConfig } from './config/env.js';
+import { getAuthConfig, getMediaConfig } from './config/env.js';
 import { createStorage } from './storage/storage.js';
+import { cookieParser, csrfProtection, securityHeaders } from './middleware/security.js';
 import { ALLOWED_APP_ERROR_STATUSES, AppError } from './errors/app-error.js';
 
 // Respuestas de error permitidas. El estado HTTP se valida contra esta lista
@@ -82,6 +87,7 @@ function resolveErrorResponse(error) {
  *   databaseConfigured?: boolean,
  *   storage?: ReturnType<typeof createStorage>,
  *   mediaTools?: { ffmpegPath: string, ffprobePath: string },
+ *   auth?: { sessionTtlSeconds: number, bcryptRounds: number, secure: boolean },
  * }} [options]
  * @returns {import('express').Express}
  */
@@ -92,31 +98,44 @@ export function createApp({
   databaseConfigured,
   storage,
   mediaTools,
+  auth,
 } = {}) {
   const app = express();
   const activePool = pool ?? getPool();
   // Un pool inyectado (pruebas) se considera configurado salvo indicación contraria.
   const hasDatabase = databaseConfigured ?? Boolean(pool);
   const mediaConfig = getMediaConfig();
+  const authConfig = auth ?? getAuthConfig();
   const activeStorage = storage ?? createStorage(mediaConfig);
   const activeTools = mediaTools ?? {
     ffmpegPath: mediaConfig.ffmpegPath,
     ffprobePath: mediaConfig.ffprobePath,
   };
 
-  // Pool y almacenamiento compartidos por las rutas y las comprobaciones de estado.
+  // Pool, almacenamiento y configuración compartidos por las rutas.
   app.locals.pool = activePool;
   app.locals.databaseConfigured = hasDatabase;
   app.locals.storage = activeStorage;
   app.locals.mediaTools = activeTools;
+  app.locals.auth = {
+    ttlSeconds: authConfig.sessionTtlSeconds,
+    bcryptRounds: authConfig.bcryptRounds,
+    secure: authConfig.secure,
+  };
 
   // Oculta la tecnología del servidor en las respuestas HTTP.
   app.disable('x-powered-by');
 
-  // Permite leer cuerpos JSON con un límite razonable.
+  // Cabeceras de seguridad, cuerpo JSON y cookies.
+  app.use(securityHeaders);
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser);
+
+  // Todo método que modifica datos requiere token CSRF de doble envío.
+  app.use(csrfProtection);
 
   app.use('/api/health', createHealthRouter({ version, environment }));
+  app.use('/api/auth', createAuthRouter({ databaseConfigured: hasDatabase }));
   app.use('/api/cameras', createCamerasRouter({ databaseConfigured: hasDatabase }));
   app.use(
     '/api/recordings',
@@ -125,6 +144,9 @@ export function createApp({
       maxUploadBytes: activeStorage.maxUploadBytes,
     }),
   );
+  app.use('/api/events', createEventsRouter({ databaseConfigured: hasDatabase }));
+  app.use('/api/users', createUsersRouter({ databaseConfigured: hasDatabase }));
+  app.use('/api/audit', createAuditRouter({ databaseConfigured: hasDatabase }));
 
   // Ruta no encontrada: siempre responde JSON, nunca HTML.
   app.use((req, res) => {
@@ -160,6 +182,29 @@ export function createApp({
         status: 'error',
         code: 'CAMERA_NAME_CONFLICT',
         message: 'Ya existe una cámara con ese nombre.',
+      });
+      return;
+    }
+
+    // Correo de usuario duplicado sin distinguir mayúsculas.
+    if (error?.code === '23505' && error?.constraint === 'users_email_unique') {
+      res.status(409).json({
+        status: 'error',
+        code: 'USER_EMAIL_CONFLICT',
+        message: 'Ya existe una cuenta con ese correo electrónico.',
+      });
+      return;
+    }
+
+    // Una cámara con eventos registrados no puede eliminarse.
+    if (
+      (error?.code === '23503' || error?.code === '23001') &&
+      error?.constraint === 'events_camera_fk'
+    ) {
+      res.status(409).json({
+        status: 'error',
+        code: 'CAMERA_HAS_EVENTS',
+        message: 'La cámara tiene eventos asociados. Elimina primero sus eventos.',
       });
       return;
     }

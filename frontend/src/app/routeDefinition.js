@@ -13,6 +13,7 @@ export const ROUTE_DEFINITIONS = NAV_ITEMS.map((item) => ({
   path: item.path,
   element: item.id,
   label: item.label,
+  roles: item.roles,
 }));
 
 export const ROUTE_DEFINITION_404 = {
@@ -32,7 +33,11 @@ export const ALL_ROUTE_DEFINITIONS = [...ROUTE_DEFINITIONS, ROUTE_DEFINITION_404
 export function getLayoutChildRoutes() {
   return ALL_ROUTE_DEFINITIONS.map((definition) =>
     definition.path === '/'
-      ? { index: true, element: definition.element }
-      : { path: definition.path.replace(/^\//, ''), element: definition.element },
+      ? { index: true, element: definition.element, roles: definition.roles }
+      : {
+          path: definition.path.replace(/^\//, ''),
+          element: definition.element,
+          roles: definition.roles,
+        },
   );
 }

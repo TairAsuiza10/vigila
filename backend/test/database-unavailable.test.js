@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { createApp } from '../src/app.js';
+import { ApiClient } from '../test-support/auth-client.js';
 
 let server;
 let baseUrl;
@@ -33,10 +34,10 @@ test('GET /api/cameras responde 503 cuando la base no está configurada', async 
 });
 
 test('POST /api/cameras tampoco intenta escribir sin configuración', async () => {
-  const response = await fetch(`${baseUrl}/api/cameras`, {
+  const client = new ApiClient(baseUrl);
+  const response = await client.request('/api/cameras', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Entrada', location: 'Puerta 1' }),
+    json: { name: 'Entrada', location: 'Puerta 1' },
   });
 
   assert.equal(response.status, 503);

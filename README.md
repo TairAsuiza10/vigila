@@ -14,6 +14,7 @@ Sistema de Gestión y Videovigilancia con Arquitectura Escalable en la Nube.
 - Express 5
 - PostgreSQL 18 (conectado mediante `pg`)
 - Multer (recepción de archivos multipart)
+- bcryptjs (hash seguro de contraseñas)
 - FFmpeg / FFprobe (metadatos, miniaturas y conversión a MP4)
 - Almacenamiento local en `storage/`
 - AWS (arquitectura propuesta, no desplegada)
@@ -35,11 +36,15 @@ Etapas completadas:
    firma binaria, procesamiento con FFprobe/FFmpeg, miniaturas, reproducción HTML5 con
    soporte HTTP Range, edición y eliminación. Monitor de cuatro canales independientes
    y estado multimedia/almacenamiento en el dashboard y en Configuración.
+5. Bloque C: autenticación con sesiones persistentes, CSRF, limitación de intentos y
+   roles administrador/operador/observador; gestión de usuarios, eventos manuales y
+   auditoría. El backend comprueba permisos en cada solicitud y protege también la
+   reproducción de videos y miniaturas.
 
-Autenticación, eventos y usuarios aún no están implementados. Las cámaras son registros
-administrativos simulados: no hay conexiones físicas, RTSP ni streaming. Las
-grabaciones son archivos locales importados manualmente y **nunca** se presentan como
-transmisiones en directo.
+Las cámaras son registros administrativos simulados: no hay conexiones físicas, RTSP ni
+streaming. Las grabaciones son archivos locales importados manualmente y **nunca** se
+presentan como transmisiones en directo. Los eventos se registran manualmente, sin
+detección automática ni inteligencia artificial.
 
 ## Estructura
 
@@ -47,40 +52,46 @@ transmisiones en directo.
 VIGILA/
 ├── backend/          API REST (Node.js + Express)
 │   ├── src/
+│   │   ├── auth/         Hash de contraseñas, tokens, cookies y rate limit
 │   │   ├── config/       Lectura y validación de variables de entorno
 │   │   ├── controllers/  Manejo HTTP de cada recurso
 │   │   ├── db/           Pool de PostgreSQL y ejecutor de migraciones
 │   │   ├── errors/       Errores de aplicación seguros
 │   │   ├── media/        Validación de video y ejecución de FFmpeg/FFprobe
+│   │   ├── middleware/   Autenticación, roles, CSRF y cabeceras
 │   │   ├── repositories/ Consultas SQL parametrizadas
 │   │   ├── routes/       Definición de rutas de la API
-│   │   ├── services/     Procesamiento de grabaciones en segundo plano
+│   │   ├── services/     Procesamiento, usuarios y auditoría
 │   │   ├── storage/      Resolución segura de rutas y métricas del almacenamiento
 │   │   ├── validators/   Validación de datos de entrada
 │   │   ├── app.js        Configuración de Express
 │   │   └── server.js     Arranque del servidor HTTP
+│   ├── scripts/      create-admin.js (primer administrador interactivo)
 │   ├── test/         Pruebas automatizadas con node:test
+│   ├── test-support/ Cliente HTTP de pruebas con cookies y CSRF
 │   └── .env.example  Variables de entorno de ejemplo, sin credenciales reales
 ├── frontend/         Interfaz de usuario (React + Vite)
 │   ├── src/
 │   │   ├── app/         Router y definición declarativa de rutas
 │   │   ├── components/  Componentes reutilizables (ui/, dashboard/, cameras/,
-│   │   │                recordings/, system/)
+│   │   │                recordings/, events/, users/, auth/, system/)
 │   │   ├── config/      Fuente única de navegación y rutas
-│   │   ├── context/     Estado compartido del backend y de PostgreSQL
-│   │   ├── hooks/       Hooks personalizados (cámaras, grabaciones, multimedia)
+│   │   ├── context/     Estado del backend, PostgreSQL y sesión autenticada
+│   │   ├── hooks/       Hooks de cámaras, grabaciones, eventos, usuarios y auditoría
 │   │   ├── layouts/     Shell: menú lateral y barra superior
-│   │   ├── pages/       Una vista por ruta
-│   │   ├── services/    Comunicación con la API
+│   │   ├── pages/       Una vista por ruta, incluida la pantalla de login
+│   │   ├── services/    Comunicación con la API, CSRF y sesión
 │   │   ├── styles/      CSS propio por capas (tokens, base, layout, componentes, páginas)
-│   │   └── utils/       Formateadores, validaciones y asignación de canales
+│   │   └── utils/       Formateadores, validaciones, roles y asignación de canales
 │   └── test/         Pruebas automatizadas con node:test
 ├── database/         Scripts SQL, migraciones y configuración local de PostgreSQL
 │   ├── bootstrap.sql     Creación del rol de aplicación y de las bases
 │   ├── setup-local.ps1   Configuración asistida y generación de backend/.env
 │   └── migrations/       Migraciones versionadas
 │       ├── 001_create_cameras.sql
-│       └── 002_create_recordings.sql
+│       ├── 002_create_recordings.sql
+│       ├── 003_create_auth.sql
+│       └── 004_create_events.sql
 ├── storage/          Almacenamiento local de grabaciones (excluido de Git)
 └── docs/             Documentación técnica y arquitectura AWS (pendiente)
 ```
@@ -150,8 +161,8 @@ de una transacción por archivo. La tabla `schema_migrations` guarda el nombre y
 suma SHA-256 de cada migración aplicada: si un archivo ya aplicado se modifica, el
 ejecutor se detiene y pide crear una migración nueva. Las migraciones son idempotentes
 (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`) y no eliminan datos
-existentes. La migración `001` no se modifica; los cambios de esquema se agregan en
-archivos nuevos como `002_create_recordings.sql`.
+existentes. Las migraciones `001` y `002` no se modifican; `003_create_auth.sql` agrega
+roles, usuarios, sesiones y auditoría, y `004_create_events.sql` agrega eventos.
 
 Si se prefiere una conexión única, se puede definir `DATABASE_URL` en `backend/.env`;
 tiene prioridad sobre `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` y `DB_PASSWORD`.
@@ -194,34 +205,70 @@ VITE ready
 Local: http://127.0.0.1:5173/
 ```
 
-Abrir el navegador en <http://127.0.0.1:5173/>. La pantalla inicial es el dashboard y
-muestra el estado real del backend, de PostgreSQL, el total de cámaras y el total de
-grabaciones.
+Abrir el navegador en <http://127.0.0.1:5173/>. La aplicación muestra primero la pantalla
+de inicio de sesión. Tras autenticarte, el dashboard muestra el estado real del backend,
+de PostgreSQL, el total de cámaras, grabaciones y eventos abiertos.
 
 Para detener cada servidor, presionar `Ctrl + C` en su terminal.
 
 ## Rutas de la interfaz
 
-| Ruta             | Vista                          | Estado                                   |
-| ---------------- | ------------------------------ | ---------------------------------------- |
-| `/`              | Dashboard                      | Operativo (cámaras y grabaciones reales) |
-| `/monitor`       | Monitor de 4 canales           | Operativo con grabaciones locales        |
-| `/camaras`       | Gestión de cámaras             | Operativo (CRUD)                         |
-| `/grabaciones`   | Grabaciones                    | Operativo (importar, listar, reproducir) |
-| `/eventos`       | Registro de eventos            | En desarrollo                            |
-| `/usuarios`      | Administración de usuarios     | En desarrollo                            |
-| `/configuracion` | Configuración del sistema      | Operativo (backend, PostgreSQL y multimedia) |
-| cualquiera otra  | Página no encontrada (404)     | Dentro del layout                        |
+| Ruta                 | Vista                          | Acceso                                   |
+| -------------------- | ------------------------------ | ---------------------------------------- |
+| `/login`             | Inicio de sesión               | Público                                   |
+| `/`                  | Dashboard                      | Todos los roles autenticados              |
+| `/monitor`           | Monitor de 4 canales           | Todos los roles autenticados              |
+| `/camaras`           | Gestión de cámaras             | Lectura: todos; escritura: admin/operador |
+| `/grabaciones`       | Grabaciones                    | Lectura: todos; escritura: admin/operador |
+| `/eventos`           | Registro de eventos            | Lectura: todos; escritura: admin/operador |
+| `/usuarios`          | Administración de usuarios     | Solo administrador                        |
+| `/auditoria`         | Auditoría                      | Solo administrador                        |
+| `/configuracion`     | Configuración del sistema      | Administrador y operador                  |
+| `/acceso-denegado`   | Acceso denegado (403)          | Todos los roles autenticados              |
+| cualquiera otra      | Página no encontrada (404)     | Dentro del layout autenticado             |
 
 Todas las rutas se definen en `frontend/src/config/navigation.js`, que es la única
-fuente de verdad para el menú y el árbol de rutas. El estado del backend se consulta
-una sola vez mediante `useBackendHealth` dentro de `BackendStatusProvider`, y el de
-PostgreSQL mediante `useDatabaseStatus` en el mismo contexto, de modo que navegar
-entre vistas no genera solicitudes adicionales a `/api/health` ni a
-`/api/health/database`.
+fuente de verdad para el menú, los roles permitidos y el árbol de rutas. El estado del
+backend se consulta mediante `useBackendHealth` dentro de `BackendStatusProvider`, el de
+PostgreSQL mediante `useDatabaseStatus` y la sesión mediante `AuthProvider`.
 
-Las vistas de módulos pendientes no muestran datos ficticios: los indicadores sin
-fuente aparecen como `—` y los canales sin grabación lo indican explícitamente.
+La navegación oculta los módulos no permitidos y el router redirige a
+`/acceso-denegado`; aun así, **el backend vuelve a comprobar el rol en cada endpoint**.
+
+## Autenticación y sesiones
+
+- Pantalla `/login` sin credenciales de ejemplo.
+- Contraseñas con hash **bcrypt** (`bcryptjs`), nunca en claro ni versionadas.
+- Sesión persistente en PostgreSQL con token opaco; la base solo guarda su SHA-256.
+- Cookie de sesión `HttpOnly`, `SameSite=Lax` y `Secure` cuando
+  `COOKIE_SECURE=true` o `NODE_ENV=production`.
+- Expiración configurable (`SESSION_TTL_HOURS`, 8 horas por defecto), cierre de sesión y
+  revocación al desactivar una cuenta o restablecer su contraseña.
+- Token CSRF de doble envío (cookie legible + encabezado `X-CSRF-Token`) para login,
+  logout y todas las operaciones que modifican datos. El token se rota al autenticar.
+- Límite de intentos fallidos por IP y correo (5 intentos / 15 minutos en memoria del
+  proceso).
+- Los tokens de sesión **nunca** se guardan en `localStorage`.
+
+### Crear el primer administrador
+
+No existen credenciales predeterminadas. Después de aplicar las migraciones:
+
+```powershell
+cd backend
+npm run create-admin
+```
+
+El script solicita correo, nombre y contraseña (entrada oculta) y se niega a ejecutarse
+si ya existe un administrador activo. También admite correo y nombre por argumento, pero
+**nunca** acepta la contraseña por argumento:
+
+```powershell
+npm run create-admin -- --email admin@ejemplo.com --name "Administrador VIGILA"
+```
+
+La contraseña debe tener al menos 12 caracteres e incluir letras y números. No se
+imprime ni se guarda en ningún archivo.
 
 ## Gestión de cámaras
 
@@ -300,6 +347,47 @@ la lista de grabaciones se limita a las de esa cámara.
 El monitor **no** representa una transmisión en directo: solo reproduce archivos ya
 almacenados en `storage/recordings/`.
 
+## Roles y permisos
+
+| Rol             | Alcance                                                                 |
+| --------------- | ----------------------------------------------------------------------- |
+| Administrador   | Acceso completo, gestión de usuarios y vista de auditoría               |
+| Operador        | Cámaras, grabaciones y eventos; sin administración de usuarios ni auditoría |
+| Observador      | Solo lectura del dashboard, monitor, cámaras, grabaciones y eventos     |
+
+Un observador no puede crear, editar ni eliminar recursos. Un operador no puede acceder
+a `/api/users` ni `/api/audit`. El backend responde `401` sin sesión y `403` cuando el
+rol no alcanza. El último administrador activo no puede desactivarse ni degradarse.
+
+## Gestión de usuarios
+
+La vista `/usuarios` (solo administrador) permite:
+
+- Listar, buscar, filtrar por rol/estado y paginar cuentas.
+- Crear usuarios con contraseña temporal validada y rol asignado.
+- Editar nombre, correo, rol y estado.
+- Activar o desactivar cuentas; al desactivar se revocan sus sesiones.
+- Restablecer contraseñas; se revocan todas las sesiones del usuario.
+- Ver el último acceso y la fecha de creación.
+
+## Eventos
+
+La vista `/eventos` permite registrar incidencias manuales con cámara obligatoria y
+grabación opcional, título, descripción, tipo, severidad, estado y fecha. Incluye
+búsqueda, filtros, paginación, edición y eliminación. Los indicadores del dashboard y el
+panel de eventos recientes usan datos reales.
+
+Tipos: `intrusion`, `motion`, `technical`, `maintenance`, `other`.
+Severidades: `low`, `medium`, `high`, `critical`.
+Estados: `pending`, `in_review`, `resolved`.
+
+## Auditoría
+
+La vista `/auditoria` (solo administrador) muestra fecha, usuario, rol, acción, recurso
+y detalle. Se registran inicios/cierres de sesión, intentos fallidos, gestión de
+usuarios, cámaras, grabaciones y eventos. Nunca se guardan contraseñas, hashes ni tokens
+de sesión.
+
 ## Compilación del frontend
 
 ```powershell
@@ -348,13 +436,22 @@ Comprueba, entre otras cosas:
   excesivo, sin dejar archivos temporales.
 - `GET /api/health/media` informa FFmpeg, FFprobe y el almacenamiento real.
 - `resolveWithin` rechaza rutas absolutas y path traversal.
+- Hash bcrypt, validación de contraseñas, sesiones, cookies HttpOnly/SameSite y CSRF.
+- Login correcto/incorrecto, límite de intentos, logout, sesión expirada y revocación.
+- Permisos por rol: observador sin escritura, operador sin usuarios/auditoría y admin
+  con acceso completo.
+- CRUD de usuarios, protección del último administrador, desactivación y restablecimiento
+  de contraseñas con revocación de sesiones.
+- CRUD de eventos con cámara/grabación, filtros, paginación, permisos y auditoría.
+- Protección de la reproducción de video y miniaturas sin perder HTTP Range.
+- Cabeceras de seguridad y validadores de usuarios, eventos, auditoría y rate limit.
 
 Las pruebas de integración requieren `TEST_DATABASE_URL` (por defecto la crea
 `setup-local.ps1` en `backend/.env`) y **solo se ejecutan si el nombre de la base es
-exactamente `vigila_test`**. Cada prueba limpia `recordings` y `cameras` de esa base
-aislada y usa un directorio temporal propio para los archivos; nunca escriben en
-`storage/` ni en la base de desarrollo. Si la variable no está definida, esas pruebas
-se omiten.
+exactamente `vigila_test`**. Cada prueba limpia `audit_log`, `events`, `recordings` y
+`cameras` de esa base aislada, conserva los usuarios/sesiones de prueba y usa un
+directorio temporal propio para los archivos; nunca escriben en `storage/` ni en la
+base de desarrollo. Si la variable no está definida, esas pruebas se omiten.
 
 **Frontend:**
 
@@ -377,6 +474,9 @@ Comprueba:
 - Las utilidades de grabaciones: duración, tamaño, resolución, fechas y estado.
 - La asignación de grabaciones a los cuatro canales y la construcción de filtros de
   la API de grabaciones.
+- Las utilidades de eventos y usuarios: etiquetas, estados, contraseñas y formularios.
+- La navegación filtrada por rol y la construcción de filtros de eventos, usuarios y
+  auditoría.
 
 ## Endpoints
 
@@ -385,18 +485,35 @@ Comprueba:
 | GET    | `/api/health`                 | Estado del servidor HTTP                           |
 | GET    | `/api/health/database`        | Estado real de la conexión con PostgreSQL          |
 | GET    | `/api/health/media`           | Estado de FFmpeg, FFprobe y almacenamiento local   |
+| GET    | `/api/auth/csrf`              | Emite token CSRF de doble envío                    |
+| POST   | `/api/auth/login`             | Inicia sesión con CSRF y rate limit                |
+| GET    | `/api/auth/me`                | Usuario y rol de la sesión actual                  |
+| POST   | `/api/auth/logout`            | Revoca la sesión actual                            |
+| GET    | `/api/users`                  | Listado de usuarios (solo admin)                   |
+| POST   | `/api/users`                  | Crea una cuenta (solo admin)                       |
+| PATCH  | `/api/users/:id`              | Edita rol, estado o datos (solo admin)             |
+| PATCH  | `/api/users/:id/password`     | Restablece contraseña y revoca sesiones            |
+| GET    | `/api/events`                 | Listado con búsqueda, filtros y paginación         |
+| POST   | `/api/events`                 | Registra un evento (admin/operador)                |
+| GET    | `/api/events/:id`             | Detalle de un evento                               |
+| PATCH  | `/api/events/:id`             | Edita un evento (admin/operador)                   |
+| DELETE | `/api/events/:id`             | Elimina un evento (admin/operador)                 |
+| GET    | `/api/audit`                  | Registro de auditoría (solo admin)                 |
 | GET    | `/api/cameras`                | Listado con búsqueda, filtro y paginación          |
 | GET    | `/api/cameras/:id`            | Detalle de una cámara                              |
-| POST   | `/api/cameras`                | Registra una cámara                                |
-| PUT    | `/api/cameras/:id`            | Actualiza una cámara completa                      |
-| DELETE | `/api/cameras/:id`            | Elimina una cámara                                 |
+| POST   | `/api/cameras`                | Registra una cámara (admin/operador)               |
+| PUT    | `/api/cameras/:id`            | Actualiza una cámara completa (admin/operador)     |
+| DELETE | `/api/cameras/:id`            | Elimina una cámara (admin/operador)                |
 | GET    | `/api/recordings`             | Listado con búsqueda, filtros y paginación         |
-| POST   | `/api/recordings`             | Importa un video (multipart, responde 202)         |
+| POST   | `/api/recordings`             | Importa un video (admin/operador, 202)             |
 | GET    | `/api/recordings/:id`         | Detalle de una grabación                           |
-| PATCH  | `/api/recordings/:id`         | Edita título, cámara o fecha                       |
+| PATCH  | `/api/recordings/:id`         | Edita título, cámara o fecha (admin/operador)      |
 | DELETE | `/api/recordings/:id`         | Elimina la fila y sus archivos locales             |
-| GET    | `/api/recordings/:id/video`   | Sirve el video con soporte HTTP Range              |
-| GET    | `/api/recordings/:id/thumbnail` | Sirve la miniatura JPEG                          |
+| GET    | `/api/recordings/:id/video`   | Sirve el video con HTTP Range (autenticado)        |
+| GET    | `/api/recordings/:id/thumbnail` | Sirve la miniatura JPEG (autenticado)            |
+
+Todos los recursos salvo `/api/health*`, `/api/auth/csrf` y `/api/auth/login` exigen
+sesión. Los métodos de escritura exigen además CSRF y rol suficiente.
 
 Respuesta de ejemplo de `GET /api/health`:
 
@@ -475,6 +592,15 @@ Filtros de `GET /api/recordings`: `search` (título o nombre original), `cameraI
 `limit` (1-100, por defecto 24) y `offset` (por defecto 0). Todas las consultas usan
 parámetros enlazados y la búsqueda escapa los comodines de `LIKE`.
 
+Filtros de `GET /api/events`: `search`, `cameraId`, `recordingId`, `type`, `severity`,
+`status`, `from`, `to`, `limit` (1-100, por defecto 25) y `offset`.
+
+Filtros de `GET /api/users`: `search`, `role`, `active` (`true`/`false`), `limit`
+(1-100, por defecto 25) y `offset`.
+
+Filtros de `GET /api/audit`: `search`, `action`, `userId`, `from`, `to`, `limit`
+(1-200, por defecto 50) y `offset`.
+
 ### Importación de una grabación
 
 `POST /api/recordings` recibe `multipart/form-data`:
@@ -507,7 +633,18 @@ Códigos de error (siempre en JSON, sin detalles internos):
 | Archivo o miniatura ausente            | 404  | `RECORDING_FILE_NOT_FOUND` / `THUMBNAIL_NOT_FOUND` |
 | Rango HTTP inválido                    | 416  | `INVALID_RANGE`           |
 | Cámara con grabaciones                 | 409  | `CAMERA_HAS_RECORDINGS`   |
+| Cámara con eventos                     | 409  | `CAMERA_HAS_EVENTS`       |
 | Nombre de cámara duplicado             | 409  | `CAMERA_NAME_CONFLICT`    |
+| Sin sesión                             | 401  | `UNAUTHENTICATED`         |
+| Sesión expirada o revocada             | 401  | `SESSION_EXPIRED` / `ACCOUNT_DISABLED` |
+| Credenciales incorrectas               | 401  | `INVALID_CREDENTIALS`     |
+| Rol sin permiso                        | 403  | `FORBIDDEN`               |
+| CSRF ausente o incorrecto              | 403  | `CSRF_INVALID`            |
+| Demasiados intentos de login           | 429  | `TOO_MANY_ATTEMPTS`       |
+| Último administrador activo            | 409  | `LAST_ADMIN`              |
+| Correo de usuario duplicado            | 409  | `USER_EMAIL_CONFLICT`     |
+| Usuario o evento inexistente           | 404  | `USER_NOT_FOUND` / `EVENT_NOT_FOUND` |
+| Grabación de otra cámara en un evento  | 400  | `RECORDING_CAMERA_MISMATCH` |
 | JSON malformado                        | 400  | `INVALID_JSON`            |
 | Cuerpo JSON mayor a 100 KB             | 413  | `PAYLOAD_TOO_LARGE`       |
 | Base de datos no disponible            | 503  | `DATABASE_UNAVAILABLE`    |
@@ -548,6 +685,9 @@ de datos requieren configurarlo. La forma recomendada es ejecutar
 | `RECORDINGS_MAX_BYTES`| `262144000`       | Tamaño máximo por video (250 MB)         |
 | `FFMPEG_PATH`         | `ffmpeg`          | Ejecutable o ruta de FFmpeg              |
 | `FFPROBE_PATH`        | `ffprobe`         | Ejecutable o ruta de FFprobe             |
+| `SESSION_TTL_HOURS`   | `8`               | Duración de la sesión en horas (1-168)   |
+| `BCRYPT_ROUNDS`       | `12`              | Coste bcrypt (10-14)                     |
+| `COOKIE_SECURE`       | `false`           | Cookies `Secure` para HTTPS futuro       |
 
 El archivo `.env` está excluido de Git. `.env.example` no contiene credenciales.
 
@@ -576,14 +716,27 @@ Medidas aplicadas en este prototipo local:
   comandos.
 - La reproducción usa HTTP Range validado; un rango inválido responde 416.
 - Las rutas internas de almacenamiento no se devuelven en la API.
+- Contraseñas con bcrypt; la API nunca devuelve hashes.
+- Sesiones opacas en PostgreSQL: solo se guarda SHA-256 del token y del CSRF.
+- Cookies de sesión `HttpOnly` y `SameSite=Lax`; `Secure` configurable para HTTPS.
+- CSRF de doble envío en todas las operaciones que modifican datos, con rotación al
+  iniciar sesión y verificación contra la sesión.
+- Límite de intentos fallidos de login (5 por 15 minutos por IP+correo).
+- Autorización por rol comprobada en el backend; observador sin escritura y operador sin
+  usuarios ni auditoría.
+- Revocación de sesiones al desactivar cuentas o restablecer contraseñas.
+- El último administrador activo no puede desactivarse ni degradarse.
+- Cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, `Cross-Origin-Resource-Policy` y CSP restrictiva; HSTS cuando
+  el despliegue es HTTPS/Secure.
+- La reproducción de videos y miniaturas también exige sesión, sin perder HTTP Range.
+- Auditoría de acciones sin contraseñas, hashes ni tokens.
 - `storage/`, los videos, las miniaturas, los archivos temporales y `.env` están
   excluidos de Git.
 
-Pendiente para una etapa posterior: cabeceras adicionales de seguridad
-(`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`,
-HSTS, entre otras, habitualmente mediante `helmet`), limitación de peticiones,
-autenticación y permisos. Se posponen hasta que exista despliegue o endpoints con
-sesiones, para no agregar dependencias innecesarias en esta primera versión.
+Pendiente para una etapa posterior: despliegue HTTPS real, limitación distribuida de
+peticiones, rotación de secretos y una política de respaldo/restauración. El prototipo
+sigue siendo exclusivamente local.
 
 ## Limitaciones conocidas
 
@@ -591,12 +744,14 @@ sesiones, para no agregar dependencias innecesarias en esta primera versión.
 - No hay reconocimiento facial ni detección de personas con inteligencia artificial.
 - No hay despliegue en AWS ni uso de Docker; la arquitectura cloud es una propuesta
   académica.
-- No hay eventos, usuarios ni autenticación implementados.
+- El limitador de intentos de login es en memoria del proceso; se reinicia con el
+  servidor y no se comparte entre instancias.
 - El procesamiento multimedia corre en el mismo proceso del backend. Si el servidor se
   reinicia durante el procesamiento, una grabación puede quedar en `processing` y
   requiere volver a importarla o corregir su estado manualmente.
 - La asignación de canales del monitor se guarda solo en el navegador.
 - Los videos se identifican siempre como grabaciones locales, no como señales en vivo.
+- Las sesiones no se sincronizan entre dispositivos; cada navegador obtiene la suya.
 
 ## Solución de problemas
 
@@ -622,5 +777,15 @@ sesiones, para no agregar dependencias innecesarias en esta primera versión.
   rutas ni detalles internos.
 - **No se puede reproducir un video**: espera a que la tarjeta indique "Disponible".
   Los formatos no compatibles se convierten a MP4 durante el procesamiento.
+- **No se puede iniciar sesión**: verifica que aplicaste `003_create_auth.sql` y que
+  existe un administrador. Si no existe, ejecuta `npm run create-admin` en `backend`.
+- **El login responde 403 `CSRF_INVALID`**: recarga la página para obtener un token CSRF
+  nuevo; no uses peticiones manuales sin cookie y encabezado `X-CSRF-Token`.
+- **El login responde 429**: espera 15 minutos o reinicia el backend local para limpiar
+  el limitador en memoria.
+- **Una vista responde 403 `FORBIDDEN`**: el rol de la cuenta no tiene permiso; un
+  administrador debe ajustarlo en `/usuarios`.
+- **La sesión se cierra sola**: la cuenta fue desactivada, la contraseña restablecida o
+  la sesión expiró; vuelve a iniciar sesión.
 - **El cambio de puerto del backend no se refleja**: actualiza `target` del proxy en
   `frontend/vite.config.js` y reinicia Vite.

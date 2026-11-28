@@ -15,6 +15,7 @@ import RecordingEditDialog from '../components/recordings/RecordingEditDialog.js
 import RecordingImportDialog from '../components/recordings/RecordingImportDialog.jsx';
 import RecordingPlayerModal from '../components/recordings/RecordingPlayerModal.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useCameras } from '../hooks/useCameras.js';
 import { useRecordings } from '../hooks/useRecordings.js';
 import {
@@ -47,6 +48,7 @@ function toDateBoundaryIso(dateValue, boundary) {
  * filtros por cámara y fecha, reproducción HTML5, edición y eliminación.
  */
 export default function RecordingsPage() {
+  const { canWrite } = useAuth();
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState({
     search: '',
@@ -174,14 +176,16 @@ export default function RecordingsPage() {
         title="Grabaciones"
         description="Videos locales asociados a cámaras simuladas, almacenados en storage/recordings/ y procesados con FFprobe y FFmpeg."
         actions={
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => setImportOpen(true)}
-          >
-            <Upload size={15} aria-hidden="true" />
-            Importar video
-          </button>
+          canWrite ? (
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload size={15} aria-hidden="true" />
+              Importar video
+            </button>
+          ) : null
         }
       />
 
@@ -314,7 +318,7 @@ export default function RecordingsPage() {
                 <button type="button" className="button" onClick={clearFilters}>
                   Limpiar filtros
                 </button>
-              ) : (
+              ) : canWrite ? (
                 <button
                   type="button"
                   className="button button--primary"
@@ -323,7 +327,7 @@ export default function RecordingsPage() {
                   <Upload size={15} aria-hidden="true" />
                   Importar primer video
                 </button>
-              )}
+              ) : null}
             </div>
           ) : null}
 
@@ -333,6 +337,7 @@ export default function RecordingsPage() {
                 <RecordingCard
                   key={recording.id}
                   recording={recording}
+                  canWrite={canWrite}
                   onPlay={setPlayingRecording}
                   onEdit={setEditingRecording}
                   onDelete={setDeleteTarget}
